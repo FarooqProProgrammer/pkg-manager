@@ -1,0 +1,9 @@
+node_modules/
+dist/
+release/
+*.exe
+!installer/
+.pkgm-test/
+coverage/
+*.log
+.DS_Store

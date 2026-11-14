@@ -1,0 +1,86 @@
+#!/usr/bin/env node
+import { runAdd } from './commands/add.js';
+import { runInstall } from './commands/install.js';
+import { runRemove } from './commands/remove.js';
+import { runStoreStatus } from './commands/store-status.js';
+
+function printHelp(): void {
+  console.log(`pkgm — storage-optimized Node package manager
+
+Usage:
+  pkgm install              Install deps from package.json (reuse caches first)
+  pkgm add <pkg>...         Add dependency and install
+  pkgm add -D <pkg>...      Add as devDependency
+  pkgm remove <pkg>...      Remove dependency
+  pkgm store status         Show CAS store + foreign cache paths
+  pkgm help                 Show this help
+
+Storage:
+  Packages are stored once under %USERPROFILE%\\.pkgm\\store.
+  Project root node_modules/<pkg> points (junction/symlink) at that store entry.
+  Nested deps are hoisted flat into the same project-root node_modules.
+  Before downloading, pkgm probes pnpm, npm, and yarn caches.
+`);
+}
+
+async function main(): Promise<void> {
+  const args = process.argv.slice(2);
+  const cwd = process.cwd();
+  const cmd = args[0] || 'help';
+
+  try {
+    if (cmd === 'install' || cmd === 'i') {
+      const production = args.includes('--production') || args.includes('-P');
+      await runInstall(cwd, production);
+      return;
+    }
+
+    if (cmd === 'add') {
+      const asDev = args.includes('-D') || args.includes('--save-dev');
+      const specs = args.slice(1).filter((a) => !a.startsWith('-'));
+      if (!specs.length) {
+        console.error('Usage: pkgm add <pkg>');
+        process.exitCode = 1;
+        return;
+      }
+      await runAdd(cwd, specs, asDev);
+      return;
+    }
+
+    if (cmd === 'remove' || cmd === 'rm' || cmd === 'uninstall') {
+      const names = args.slice(1).filter((a) => !a.startsWith('-'));
+      if (!names.length) {
+        console.error('Usage: pkgm remove <pkg>');
+        process.exitCode = 1;
+        return;
+      }
+      await runRemove(cwd, names);
+      return;
+    }
+
+    if (cmd === 'store') {
+      const sub = args[1];
+      if (sub === 'status') {
+        await runStoreStatus();
+        return;
+      }
+      console.error('Usage: pkgm store status');
+      process.exitCode = 1;
+      return;
+    }
+
+    if (cmd === 'help' || cmd === '--help' || cmd === '-h') {
+      printHelp();
+      return;
+    }
+
+    console.error(`Unknown command: ${cmd}`);
+    printHelp();
+    process.exitCode = 1;
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : err);
+    process.exitCode = 1;
+  }
+}
+
+main();
