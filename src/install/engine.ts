@@ -13,13 +13,12 @@ import { linkBins } from '../link/bin.js';
 import {
   emptyLockfile,
   readLockfile,
-  lockEntry,
-  packageKey,
   writeLockfile,
 } from '../lockfile/read-write.js';
 import { collectDeps, readPackageJson } from '../package-json.js';
 import { ensureDir } from '../paths.js';
-import { fetchBuffer, resolvePackage } from '../resolve/registry.js';
+import { fetchBuffer } from '../resolve/registry.js';
+import { applyAdd, planAdd } from './plan-add.js';
 import { resolveTree } from './resolve-tree.js';
 import {
   hasPackage,
@@ -132,40 +131,5 @@ export async function addPackage(
   nameSpec: string,
   asDev = false,
 ): Promise<InstallReport> {
-  let name = nameSpec;
-  let range = 'latest';
-  if (nameSpec.startsWith('@')) {
-    const at = nameSpec.indexOf('@', 1);
-    if (at > 0) {
-      name = nameSpec.slice(0, at);
-      range = nameSpec.slice(at + 1);
-    }
-  } else {
-    const at = nameSpec.lastIndexOf('@');
-    if (at > 0) {
-      name = nameSpec.slice(0, at);
-      range = nameSpec.slice(at + 1);
-    }
-  }
-
-  const resolved = await resolvePackage(name, range);
-  const pkgJson = readPackageJson(cwd);
-  if (asDev) {
-    pkgJson.devDependencies = pkgJson.devDependencies || {};
-    pkgJson.devDependencies[resolved.name] = `^${resolved.version}`;
-  } else {
-    pkgJson.dependencies = pkgJson.dependencies || {};
-    pkgJson.dependencies[resolved.name] = `^${resolved.version}`;
-  }
-
-  const { writePackageJson } = await import('../package-json.js');
-  writePackageJson(cwd, pkgJson);
-
-  const lockfile = readLockfile(cwd) || emptyLockfile();
-  const key = packageKey(resolved.name, resolved.version);
-  lockfile.specifiers[packageKey(resolved.name, `^${resolved.version}`)] = key;
-  lockfile.packages[key] = lockEntry(resolved);
-  writeLockfile(cwd, lockfile);
-
-  return installProject({ cwd });
+  return applyAdd(await planAdd(cwd, [nameSpec], asDev));
 }
