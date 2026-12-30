@@ -19,6 +19,7 @@ Storage:
   Packages are stored once under %USERPROFILE%\\.pkgm\\store.
   Each project gets node_modules/.pkgm/<name@version>, hardlinked from the store.
   node_modules/<pkg> links to it for direct dependencies; a package sees only its own.
+  Commands of direct dependencies are in node_modules/.bin.
   Before downloading, pkgm probes npm and yarn caches and verifies what it finds.
 `);
 }

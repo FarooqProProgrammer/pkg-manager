@@ -1,14 +1,12 @@
 import { execFile } from 'node:child_process';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
-import http from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import * as tar from 'tar';
 import { runRemove } from '../src/commands/remove.js';
 import { addPackage, installProject } from '../src/install/engine.js';
+import { startRegistry } from './helpers/registry.js';
 
 const run = promisify(execFile);
 const ENV = ['PKGM_HOME', 'YARN_CACHE_FOLDER', 'NPM_CONFIG_CACHE', 'npm_config_registry'] as const;
@@ -39,49 +37,23 @@ describe('isolated node_modules', () => {
     project = path.join(tmp, 'project');
     fs.mkdirSync(project);
 
-    const tarballs = new Map<string, Buffer>();
-    const packuments = new Map<string, unknown>();
-    server = http.createServer((req, res) => {
-      const url = decodeURIComponent(req.url!.slice(1));
-      const body = tarballs.get(url);
-      if (body) return res.end(body);
-      const doc = packuments.get(url);
-      res.statusCode = doc ? 200 : 404;
-      return res.end(JSON.stringify(doc ?? {}));
-    });
-    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    process.env.npm_config_registry = base;
-
-    for (const [name, versions] of Object.entries(REGISTRY)) {
-      const doc = { name, versions: {} as Record<string, unknown>, 'dist-tags': {} as object };
-      for (const [version, dependencies] of Object.entries(versions)) {
-        const root = fs.mkdtempSync(path.join(tmp, 'src-'));
-        const dir = path.join(root, 'package');
-        fs.mkdirSync(dir);
-        fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name, version }));
-        const required = Object.keys(dependencies).map((dep) => `require('${dep}').id`);
-        fs.writeFileSync(
-          path.join(dir, 'index.js'),
-          `exports.id = '${name}@${version}';\n` +
-            `exports.deps = () => [${required.join(',')}];\n`,
-        );
-        const file = path.join(root, 'pkg.tgz');
-        await tar.c({ gzip: true, file, cwd: root }, ['package']);
-        const bytes = fs.readFileSync(file);
-        const id = `t/${name}-${version}.tgz`;
-        tarballs.set(id, bytes);
-        const integrity = `sha512-${crypto.createHash('sha512').update(bytes).digest('base64')}`;
-        doc.versions[version] = {
-          name,
-          version,
-          dependencies,
-          dist: { integrity, tarball: `${base}/${id}` },
-        };
-        doc['dist-tags'] = { latest: version };
-      }
-      packuments.set(name, doc);
-    }
+    const packages = Object.fromEntries(
+      Object.entries(REGISTRY).map(([name, versions]) => [
+        name,
+        Object.fromEntries(
+          Object.entries(versions).map(([version, dependencies]) => {
+            const required = Object.keys(dependencies).map((dep) => `require('${dep}').id`);
+            const index =
+              `exports.id = '${name}@${version}';\n` +
+              `exports.deps = () => [${required.join(',')}];\n`;
+            return [version, { manifest: { dependencies }, files: { 'index.js': index } }];
+          }),
+        ),
+      ]),
+    );
+    const registry = await startRegistry(tmp, packages);
+    server = registry.server;
+    process.env.npm_config_registry = registry.url;
   });
 
   afterEach(() => {

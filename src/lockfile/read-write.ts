@@ -43,6 +43,11 @@ export function emptyLockfile(): Lockfile {
   return { lockfileVersion: 2, specifiers: {}, packages: {} };
 }
 
+export function lockEntry(pkg: LockfilePackage): LockfilePackage {
+  const { version, resolved, integrity, dependencies, optionalDependencies, os, cpu, libc } = pkg;
+  return { version, resolved, integrity, dependencies, optionalDependencies, os, cpu, libc };
+}
+
 /** Keep only what the root dependencies still reach. */
 export function pruneLockfile(lockfile: Lockfile, rootDeps: Record<string, string>): Lockfile {
   const pruned = emptyLockfile();
@@ -55,7 +60,8 @@ export function pruneLockfile(lockfile: Lockfile, rootDeps: Record<string, strin
     pruned.specifiers[spec] = key;
     if (pruned.packages[key]) continue;
     pruned.packages[key] = lockfile.packages[key];
-    queue.push(...Object.entries(lockfile.packages[key].dependencies || {}));
+    const { dependencies, optionalDependencies } = lockfile.packages[key];
+    queue.push(...Object.entries({ ...dependencies, ...optionalDependencies }));
   }
   return pruned;
 }

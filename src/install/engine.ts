@@ -9,9 +9,11 @@ import {
   linkRoot,
   removeStaleLinks,
 } from '../link/hardlink.js';
+import { linkBins } from '../link/bin.js';
 import {
   emptyLockfile,
   readLockfile,
+  lockEntry,
   packageKey,
   writeLockfile,
 } from '../lockfile/read-write.js';
@@ -64,7 +66,8 @@ export async function installProject(options: InstallOptions): Promise<InstallRe
   const deps = collectDeps(pkgJson, options.production);
   const previous = readLockfile(cwd) || emptyLockfile();
 
-  const tree = await resolveTree(deps, previous);
+  const optional = Object.keys(pkgJson.optionalDependencies || {});
+  const tree = await resolveTree(deps, previous, optional);
   const nodeModules = ensureNodeModules(cwd);
   const tmpDir = path.join(os.tmpdir(), `pkgm-${process.pid}`);
   ensureDir(tmpDir);
@@ -104,6 +107,7 @@ export async function installProject(options: InstallOptions): Promise<InstallRe
       report.pointed += 1;
     }
     await removeStaleLinks(nodeModules, Object.keys(tree.roots));
+    await linkBins(nodeModules, Object.keys(tree.roots));
 
     // A production install does not see devDependencies, so it must not drop their entries.
     writeLockfile(
@@ -160,12 +164,7 @@ export async function addPackage(
   const lockfile = readLockfile(cwd) || emptyLockfile();
   const key = packageKey(resolved.name, resolved.version);
   lockfile.specifiers[packageKey(resolved.name, `^${resolved.version}`)] = key;
-  lockfile.packages[key] = {
-    version: resolved.version,
-    resolved: resolved.resolved,
-    integrity: resolved.integrity,
-    dependencies: resolved.dependencies,
-  };
+  lockfile.packages[key] = lockEntry(resolved);
   writeLockfile(cwd, lockfile);
 
   return installProject({ cwd });

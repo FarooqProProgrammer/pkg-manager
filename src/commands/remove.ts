@@ -1,3 +1,5 @@
+import path from 'node:path';
+import { linkBins } from '../link/bin.js';
 import { removeLinkedPackage } from '../link/hardlink.js';
 import { emptyLockfile, pruneLockfile, readLockfile, writeLockfile } from '../lockfile/read-write.js';
 import { assertPackageName } from '../package-name.js';
@@ -18,4 +20,5 @@ export async function runRemove(cwd: string, names: string[]): Promise<void> {
 
   writePackageJson(cwd, pkg);
   writeLockfile(cwd, pruneLockfile(lockfile, collectDeps(pkg)));
+  await linkBins(path.join(cwd, 'node_modules'), Object.keys(collectDeps(pkg)));
 }

@@ -79,6 +79,9 @@ interface PackumentVersion {
   dependencies?: Record<string, string>;
   optionalDependencies?: Record<string, string>;
   peerDependencies?: Record<string, string>;
+  os?: string[];
+  cpu?: string[];
+  libc?: string[];
 }
 
 interface Packument {
@@ -120,11 +123,20 @@ export async function resolvePackage(name: string, range: string): Promise<Resol
     throw new Error(`No integrity for ${name}@${version}`);
   }
 
+  // The registry repeats optional dependencies under `dependencies`.
+  const optionalDependencies = { ...(meta.optionalDependencies || {}) };
+  const dependencies = { ...(meta.dependencies || {}) };
+  for (const dep of Object.keys(optionalDependencies)) delete dependencies[dep];
+
   return {
     name: meta.name || name,
     version: meta.version,
     resolved: meta.dist.tarball,
     integrity,
-    dependencies: { ...(meta.dependencies || {}) },
+    dependencies,
+    optionalDependencies,
+    os: meta.os,
+    cpu: meta.cpu,
+    libc: meta.libc,
   };
 }

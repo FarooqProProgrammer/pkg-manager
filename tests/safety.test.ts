@@ -12,7 +12,7 @@ import { installProject } from '../src/install/engine.js';
 import { linkRoot } from '../src/link/hardlink.js';
 import { hasPackage, importTarball } from '../src/store/cas.js';
 
-const ENV = ['PKGM_HOME', 'YARN_CACHE_FOLDER', 'NPM_CONFIG_CACHE', 'PNPM_STORE_PATH'] as const;
+const ENV = ['PKGM_HOME', 'YARN_CACHE_FOLDER', 'NPM_CONFIG_CACHE', 'PNPM_STORE_PATH', 'npm_config_registry'] as const;
 
 describe('safety', () => {
   const previous = ENV.map((key) => process.env[key]);
@@ -95,6 +95,7 @@ describe('safety', () => {
     const server = http.createServer((_req, res) => res.end(fs.readFileSync(wanted.file)));
     await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
     const { port } = server.address() as AddressInfo;
+    process.env.npm_config_registry = `http://127.0.0.1:${port}`;
     fs.writeFileSync(
       path.join(project, 'pkgm-lock.json'),
       JSON.stringify({
