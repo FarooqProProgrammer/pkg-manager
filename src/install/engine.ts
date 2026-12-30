@@ -2,16 +2,23 @@ import os from 'node:os';
 import path from 'node:path';
 import fsp from 'node:fs/promises';
 import { probeCaches } from '../cache/probe.js';
-import { ensureNodeModules, linkPackageToNodeModules } from '../link/hardlink.js';
+import {
+  addToVirtualStore,
+  ensureNodeModules,
+  linkDependency,
+  linkRoot,
+  removeStaleLinks,
+} from '../link/hardlink.js';
 import {
   emptyLockfile,
   readLockfile,
-  setLockPackage,
+  packageKey,
   writeLockfile,
 } from '../lockfile/read-write.js';
 import { collectDeps, readPackageJson } from '../package-json.js';
 import { ensureDir } from '../paths.js';
 import { fetchBuffer, resolvePackage } from '../resolve/registry.js';
+import { resolveTree } from './resolve-tree.js';
 import {
   hasPackage,
   importFromBuffer,
@@ -19,7 +26,7 @@ import {
   IntegrityError,
   resolvedPackageRoot,
 } from '../store/cas.js';
-import type { InstallOptions, Lockfile, ResolvedPackage } from '../types.js';
+import type { InstallOptions, ResolvedPackage } from '../types.js';
 
 export interface InstallReport {
   installed: string[];
@@ -51,49 +58,13 @@ async function materialize(pkg: ResolvedPackage, tmpDir: string): Promise<{ sour
   return { source: 'download' };
 }
 
-async function resolveTree(
-  rootDeps: Record<string, string>,
-  lockfile: Lockfile,
-): Promise<ResolvedPackage[]> {
-  const resolved = new Map<string, ResolvedPackage>();
-  const queue: Array<{ name: string; range: string }> = Object.entries(rootDeps).map(
-    ([name, range]) => ({ name, range }),
-  );
-
-  while (queue.length) {
-    const next = queue.shift()!;
-    if (resolved.has(next.name)) continue;
-
-    const locked = lockfile.packages[next.name];
-    let pkg: ResolvedPackage;
-    if (locked) {
-      pkg = {
-        name: next.name,
-        version: locked.version,
-        resolved: locked.resolved,
-        integrity: locked.integrity,
-        dependencies: locked.dependencies || {},
-      };
-    } else {
-      pkg = await resolvePackage(next.name, next.range);
-    }
-
-    resolved.set(pkg.name, pkg);
-    for (const [dep, range] of Object.entries(pkg.dependencies)) {
-      if (!resolved.has(dep)) queue.push({ name: dep, range });
-    }
-  }
-
-  return [...resolved.values()];
-}
-
 export async function installProject(options: InstallOptions): Promise<InstallReport> {
   const cwd = options.cwd;
   const pkgJson = readPackageJson(cwd);
   const deps = collectDeps(pkgJson, options.production);
-  const lockfile = readLockfile(cwd) || emptyLockfile();
+  const previous = readLockfile(cwd) || emptyLockfile();
 
-  const packages = await resolveTree(deps, lockfile);
+  const tree = await resolveTree(deps, previous);
   const nodeModules = ensureNodeModules(cwd);
   const tmpDir = path.join(os.tmpdir(), `pkgm-${process.pid}`);
   ensureDir(tmpDir);
@@ -108,31 +79,43 @@ export async function installProject(options: InstallOptions): Promise<InstallRe
   };
 
   try {
-    // Flat hoist: every package is linked only under <project>/node_modules/<name>
-    for (const pkg of packages) {
-      const before = hasPackage(pkg.integrity);
-      const hit = before ? null : probeCaches(pkg.name, pkg.version, pkg.integrity);
+    // Every package gets its own folder first, then they are linked to each other.
+    for (const pkg of tree.packages) {
       const { source } = await materialize(pkg, tmpDir);
-
       if (source === 'download') report.downloaded.push(`${pkg.name}@${pkg.version}`);
-      else report.reused.push(`${pkg.name}@${pkg.version} (${source}${hit ? '' : before ? '/store' : ''})`);
+      else report.reused.push(`${pkg.name}@${pkg.version} (${source})`);
 
       const root = resolvedPackageRoot(pkg.integrity);
-      const linkStats = await linkPackageToNodeModules(root, pkg.name, nodeModules);
-      if (linkStats.mode === 'junction' || linkStats.mode === 'symlink') report.pointed += 1;
-      report.hardlinks += linkStats.hardlinks;
-      report.copies += linkStats.copies;
+      const stats = await addToVirtualStore(root, pkg.name, pkg.version, nodeModules);
+      report.hardlinks += stats.hardlinks;
+      report.copies += stats.copies;
       report.installed.push(`${pkg.name}@${pkg.version}`);
-
-      setLockPackage(lockfile, pkg.name, {
-        version: pkg.version,
-        resolved: pkg.resolved,
-        integrity: pkg.integrity,
-        dependencies: pkg.dependencies,
-      });
     }
 
-    writeLockfile(cwd, lockfile);
+    for (const pkg of tree.packages) {
+      for (const [dep, key] of Object.entries(pkg.links)) {
+        await linkDependency(nodeModules, pkg, dep, key);
+        report.pointed += 1;
+      }
+    }
+
+    for (const [name, key] of Object.entries(tree.roots)) {
+      await linkRoot(nodeModules, name, key);
+      report.pointed += 1;
+    }
+    await removeStaleLinks(nodeModules, Object.keys(tree.roots));
+
+    // A production install does not see devDependencies, so it must not drop their entries.
+    writeLockfile(
+      cwd,
+      options.production
+        ? {
+            lockfileVersion: 2,
+            specifiers: { ...previous.specifiers, ...tree.lockfile.specifiers },
+            packages: { ...previous.packages, ...tree.lockfile.packages },
+          }
+        : tree.lockfile,
+    );
   } finally {
     await fsp.rm(tmpDir, { recursive: true, force: true });
   }
@@ -175,12 +158,14 @@ export async function addPackage(
   writePackageJson(cwd, pkgJson);
 
   const lockfile = readLockfile(cwd) || emptyLockfile();
-  setLockPackage(lockfile, resolved.name, {
+  const key = packageKey(resolved.name, resolved.version);
+  lockfile.specifiers[packageKey(resolved.name, `^${resolved.version}`)] = key;
+  lockfile.packages[key] = {
     version: resolved.version,
     resolved: resolved.resolved,
     integrity: resolved.integrity,
     dependencies: resolved.dependencies,
-  });
+  };
   writeLockfile(cwd, lockfile);
 
   return installProject({ cwd });

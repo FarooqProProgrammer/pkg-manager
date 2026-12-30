@@ -9,7 +9,7 @@ import { probeCaches } from '../src/cache/probe.js';
 import { probeYarnCache } from '../src/cache/yarn.js';
 import { runRemove } from '../src/commands/remove.js';
 import { installProject } from '../src/install/engine.js';
-import { linkPackageToNodeModules } from '../src/link/hardlink.js';
+import { linkRoot } from '../src/link/hardlink.js';
 import { hasPackage, importTarball } from '../src/store/cas.js';
 
 const ENV = ['PKGM_HOME', 'YARN_CACHE_FOLDER', 'NPM_CONFIG_CACHE', 'PNPM_STORE_PATH'] as const;
@@ -63,7 +63,7 @@ describe('safety', () => {
 
   it('link rejects a name that leaves node_modules', async () => {
     const nm = path.join(project, 'node_modules');
-    await expect(linkPackageToNodeModules(tmp, '..', nm)).rejects.toThrow('Invalid package name');
+    await expect(linkRoot(nm, '..', 'kept@1.0.0')).rejects.toThrow('Invalid package name');
     expect(fs.existsSync(path.join(project, 'package.json'))).toBe(true);
   });
 

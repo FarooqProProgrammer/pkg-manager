@@ -23,7 +23,10 @@ export interface LockfilePackage {
 }
 
 export interface Lockfile {
-  lockfileVersion: 1;
+  lockfileVersion: 2;
+  /** `name@range` -> `name@version` */
+  specifiers: Record<string, string>;
+  /** keyed by `name@version` */
   packages: Record<string, LockfilePackage>;
 }
 

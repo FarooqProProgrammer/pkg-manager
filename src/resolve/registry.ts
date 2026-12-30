@@ -3,10 +3,8 @@ import http from 'node:http';
 import semver from 'semver';
 import type { ResolvedPackage } from '../types.js';
 
-const DEFAULT_REGISTRY = process.env.npm_config_registry || 'https://registry.npmjs.org';
-
 export function registryBase(): string {
-  return DEFAULT_REGISTRY.replace(/\/$/, '');
+  return (process.env.npm_config_registry || 'https://registry.npmjs.org').replace(/\/$/, '');
 }
 
 function fetchJson<T>(url: string): Promise<T> {

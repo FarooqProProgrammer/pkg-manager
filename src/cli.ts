@@ -17,8 +17,8 @@ Usage:
 
 Storage:
   Packages are stored once under %USERPROFILE%\\.pkgm\\store.
-  Project root node_modules/<pkg> points (junction/symlink) at that store entry.
-  Nested deps are hoisted flat into the same project-root node_modules.
+  Each project gets node_modules/.pkgm/<name@version>, hardlinked from the store.
+  node_modules/<pkg> links to it for direct dependencies; a package sees only its own.
   Before downloading, pkgm probes npm and yarn caches and verifies what it finds.
 `);
 }

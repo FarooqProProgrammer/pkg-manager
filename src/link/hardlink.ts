@@ -1,10 +1,13 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import semver from 'semver';
+import { keyName } from '../lockfile/read-write.js';
 import { assertPackageName } from '../package-name.js';
-import { ensureDir } from '../paths.js';
+import { ensureDir, storeDir } from '../paths.js';
 
-export type LinkMode = 'junction' | 'symlink' | 'hardlink' | 'copy';
+/** Folder inside node_modules that holds one directory per installed `name@version`. */
+const VIRTUAL_STORE = '.pkgm';
 
 async function linkOrCopyFile(src: string, dest: string): Promise<'hardlink' | 'copy'> {
   ensureDir(path.dirname(dest));
@@ -59,56 +62,88 @@ async function linkTree(srcDir: string, destDir: string): Promise<{ hardlinks: n
   return { hardlinks, copies };
 }
 
-function sameTarget(dest: string, packageRoot: string): boolean {
-  try {
-    const st = fs.lstatSync(dest);
-    if (st.isSymbolicLink() || (process.platform === 'win32' && st.isDirectory())) {
-      const resolved = fs.realpathSync(dest);
-      return path.resolve(resolved) === path.resolve(packageRoot);
-    }
-  } catch {
-    // ignore
-  }
-  return false;
+/** `<node_modules>/.pkgm/<name@version>/node_modules` */
+function virtualModules(nodeModules: string, name: string, version: string): string {
+  assertPackageName(name);
+  if (!semver.valid(version)) throw new Error(`Invalid version: ${JSON.stringify(version)}`);
+  return path.join(nodeModules, VIRTUAL_STORE, `${name.replace('/', '+')}@${version}`, 'node_modules');
 }
 
-/**
- * Point project-root node_modules/<name> at the shared store package.
- * Prefer junction/symlink (zero extra disk). Fall back to hardlink tree, then copy.
- */
-export async function linkPackageToNodeModules(
+function packageDir(modulesDir: string, name: string): string {
+  assertPackageName(name);
+  return path.join(modulesDir, ...name.split('/'));
+}
+
+/** Copy a store package into the project as a real folder of hardlinks. */
+export async function addToVirtualStore(
   packageRoot: string,
   name: string,
-  nodeModulesDir: string,
-): Promise<{ mode: LinkMode; hardlinks: number; copies: number }> {
-  assertPackageName(name);
-  const dest = path.join(nodeModulesDir, ...name.split('/'));
+  version: string,
+  nodeModules: string,
+): Promise<{ hardlinks: number; copies: number }> {
+  const dest = packageDir(virtualModules(nodeModules, name, version), name);
+  if (fs.existsSync(dest)) return { hardlinks: 0, copies: 0 };
+
+  // Build aside and rename, so an interrupted install never leaves half a package.
+  const tmp = `${dest}.tmp-${process.pid}`;
+  await fsp.rm(tmp, { recursive: true, force: true });
+  const stats = await linkTree(packageRoot, tmp);
+  await fsp.rename(tmp, dest);
+  return stats;
+}
+
+async function linkDir(target: string, dest: string): Promise<void> {
   ensureDir(path.dirname(dest));
-
-  if (fs.existsSync(dest) && sameTarget(dest, packageRoot)) {
-    return { mode: 'junction', hardlinks: 0, copies: 0 };
-  }
-
   await fsp.rm(dest, { recursive: true, force: true });
+  if (process.platform === 'win32') {
+    // Junctions need no admin rights, but their target must be absolute.
+    await fsp.symlink(target, dest, 'junction');
+  } else {
+    await fsp.symlink(path.relative(path.dirname(dest), target), dest, 'dir');
+  }
+}
 
-  // 1) Directory junction (Windows) / symlink — true "point from store"
-  try {
-    if (process.platform === 'win32') {
-      await fsp.symlink(packageRoot, dest, 'junction');
-      return { mode: 'junction', hardlinks: 0, copies: 0 };
+function keyDir(nodeModules: string, key: string): string {
+  const name = keyName(key);
+  return packageDir(virtualModules(nodeModules, name, key.slice(name.length + 1)), name);
+}
+
+/** Make `dep` loadable from `from`, and from nowhere else. */
+export async function linkDependency(
+  nodeModules: string,
+  from: { name: string; version: string },
+  dep: string,
+  depKey: string,
+): Promise<void> {
+  let modules = virtualModules(nodeModules, from.name, from.version);
+  // A package depending on another version of itself cannot have it as a sibling.
+  if (dep === from.name) modules = path.join(packageDir(modules, from.name), 'node_modules');
+  await linkDir(keyDir(nodeModules, depKey), packageDir(modules, dep));
+}
+
+/** Link a direct dependency at `node_modules/<name>`. */
+export async function linkRoot(nodeModules: string, name: string, key: string): Promise<void> {
+  await linkDir(keyDir(nodeModules, key), packageDir(nodeModules, name));
+}
+
+/** Drop root links that pkgm made earlier and that are no longer direct dependencies. */
+export async function removeStaleLinks(nodeModules: string, keep: string[]): Promise<void> {
+  const ours = [path.join(nodeModules, VIRTUAL_STORE), storeDir()].map((d) => path.resolve(d) + path.sep);
+  const wanted = new Set(keep);
+
+  async function scan(dir: string, scope: string): Promise<void> {
+    for (const entry of await fsp.readdir(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (!scope && entry.name.startsWith('@') && entry.isDirectory()) {
+        await scan(full, `${entry.name}/`);
+      } else if (entry.isSymbolicLink() && !wanted.has(scope + entry.name)) {
+        const target = path.resolve(dir, await fsp.readlink(full));
+        if (ours.some((prefix) => target.startsWith(prefix))) await fsp.rm(full, { force: true, recursive: true });
+      }
     }
-    await fsp.symlink(packageRoot, dest, 'dir');
-    return { mode: 'symlink', hardlinks: 0, copies: 0 };
-  } catch {
-    // fall through
   }
 
-  // 2) File hardlinks into a real directory
-  const stats = await linkTree(packageRoot, dest);
-  if (stats.copies === 0) {
-    return { mode: 'hardlink', ...stats };
-  }
-  return { mode: 'copy', ...stats };
+  await scan(nodeModules, '');
 }
 
 /** Always the project root node_modules (never nested under another package). */
@@ -122,8 +157,4 @@ export async function removeLinkedPackage(cwd: string, name: string): Promise<vo
   assertPackageName(name);
   const dest = path.join(cwd, 'node_modules', ...name.split('/'));
   await fsp.rm(dest, { recursive: true, force: true });
-}
-
-export function isLinked(cwd: string, name: string): boolean {
-  return fs.existsSync(path.join(cwd, 'node_modules', ...name.split('/'), 'package.json'));
 }
