@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import * as tar from 'tar';
 import {
+  hashFile,
   hasPackage,
   importDirectory,
   importTarball,
@@ -46,7 +47,6 @@ describe('CAS store', () => {
   });
 
   it('imports a tarball and hardlinks into node_modules', async () => {
-    const integrity = 'sha512-testhashtarball0002';
     const pkgDir = path.join(tmp, 'package');
     fs.mkdirSync(pkgDir, { recursive: true });
     fs.writeFileSync(
@@ -58,6 +58,7 @@ describe('CAS store', () => {
     const tarball = path.join(tmp, 'demo.tgz');
     await tar.c({ gzip: true, file: tarball, cwd: tmp }, ['package']);
 
+    const integrity = await hashFile(tarball);
     await importTarball(tarball, integrity);
     const root = resolvedPackageRoot(integrity);
     const nm = path.join(tmp, 'project', 'node_modules');

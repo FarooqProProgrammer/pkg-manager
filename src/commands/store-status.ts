@@ -14,7 +14,6 @@ export async function runStoreStatus(): Promise<void> {
   console.log(`  packages: ${stats.packageCount}`);
   console.log(`  size:     ${formatBytes(stats.approxBytes)}`);
   console.log('  foreign caches scanned:');
-  console.log(`    pnpm: ${stats.caches.pnpm || '(not found)'}`);
   console.log(`    npm:  ${stats.caches.npm || '(not found)'}`);
   console.log(`    yarn: ${stats.caches.yarn || '(not found)'}`);
 }

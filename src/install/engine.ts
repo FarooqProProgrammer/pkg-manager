@@ -14,9 +14,9 @@ import { ensureDir } from '../paths.js';
 import { fetchBuffer, resolvePackage } from '../resolve/registry.js';
 import {
   hasPackage,
-  importDirectory,
   importFromBuffer,
   importTarball,
+  IntegrityError,
   resolvedPackageRoot,
 } from '../store/cas.js';
 import type { InstallOptions, Lockfile, ResolvedPackage } from '../types.js';
@@ -37,13 +37,13 @@ async function materialize(pkg: ResolvedPackage, tmpDir: string): Promise<{ sour
 
   const hit = probeCaches(pkg.name, pkg.version, pkg.integrity);
   if (hit) {
-    if (hit.source === 'store') return { source: 'store' };
-    if (hit.kind === 'directory') {
-      await importDirectory(hit.path, pkg.integrity);
+    try {
+      await importTarball(hit.path, pkg.integrity);
       return { source: hit.source };
+    } catch (err) {
+      // A stale or corrupt cache file: download a good copy instead.
+      if (!(err instanceof IntegrityError)) throw err;
     }
-    await importTarball(hit.path, pkg.integrity);
-    return { source: hit.source };
   }
 
   const buf = await fetchBuffer(pkg.resolved);

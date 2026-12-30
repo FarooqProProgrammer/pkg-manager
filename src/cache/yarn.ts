@@ -14,8 +14,7 @@ export function probeYarnCache(name: string, version: string, integrity?: string
   const patterns = [
     `${sanitize(name)}-${version}.tgz`,
     `${name.replace('/', '-')}-${version}.tgz`,
-    `npm-${sanitize(name)}-${version}-*.zip`,
-  ];
+  ].map((p) => p.toLowerCase());
 
   // Classic yarn: flat .tgz files
   try {
@@ -33,18 +32,8 @@ export function probeYarnCache(name: string, version: string, integrity?: string
         continue;
       }
       for (const file of files) {
-        const lower = file.toLowerCase();
-        const baseMatch =
-          lower === patterns[0].toLowerCase() ||
-          lower === patterns[1].toLowerCase() ||
-          (lower.startsWith(`npm-${sanitize(name)}-${version}`.toLowerCase()) && lower.endsWith('.zip'));
-        const looseMatch =
-          lower.includes(sanitize(name).toLowerCase()) &&
-          lower.includes(version.toLowerCase()) &&
-          (lower.endsWith('.tgz') || lower.endsWith('.zip'));
-
-        // Only .tgz for MVP (Berry .zip needs a different extractor)
-        if ((baseMatch || looseMatch) && lower.endsWith('.tgz')) {
+        // Exact names only (.tgz; Berry .zip needs a different extractor)
+        if (patterns.includes(file.toLowerCase())) {
           return {
             source: 'yarn',
             kind: 'tarball',

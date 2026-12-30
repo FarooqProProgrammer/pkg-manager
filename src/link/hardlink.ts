@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { assertPackageName } from '../package-name.js';
 import { ensureDir } from '../paths.js';
 
 export type LinkMode = 'junction' | 'symlink' | 'hardlink' | 'copy';
@@ -80,6 +81,7 @@ export async function linkPackageToNodeModules(
   name: string,
   nodeModulesDir: string,
 ): Promise<{ mode: LinkMode; hardlinks: number; copies: number }> {
+  assertPackageName(name);
   const dest = path.join(nodeModulesDir, ...name.split('/'));
   ensureDir(path.dirname(dest));
 
@@ -117,6 +119,7 @@ export function ensureNodeModules(cwd: string): string {
 }
 
 export async function removeLinkedPackage(cwd: string, name: string): Promise<void> {
+  assertPackageName(name);
   const dest = path.join(cwd, 'node_modules', ...name.split('/'));
   await fsp.rm(dest, { recursive: true, force: true });
 }

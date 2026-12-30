@@ -1,8 +1,10 @@
 import { removeLinkedPackage } from '../link/hardlink.js';
 import { emptyLockfile, readLockfile, removeLockPackage, writeLockfile } from '../lockfile/read-write.js';
+import { assertPackageName } from '../package-name.js';
 import { readPackageJson, writePackageJson } from '../package-json.js';
 
 export async function runRemove(cwd: string, names: string[]): Promise<void> {
+  names.forEach(assertPackageName);
   const pkg = readPackageJson(cwd);
   const lockfile = readLockfile(cwd) || emptyLockfile();
 
