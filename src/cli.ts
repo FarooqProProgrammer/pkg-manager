@@ -11,6 +11,7 @@ Usage:
   pkgm install              Install deps from package.json (reuse caches first)
   pkgm add <pkg>...         Add dependency and install
   pkgm add -D <pkg>...      Add as devDependency
+  pkgm add <pkg>... --preview   Show what would be added, then ask (--yes installs)
   pkgm remove <pkg>...      Remove dependency
   pkgm store status         Show CAS store + foreign cache paths
   pkgm help                 Show this help
@@ -38,13 +39,23 @@ async function main(): Promise<void> {
 
     if (cmd === 'add') {
       const asDev = args.includes('-D') || args.includes('--save-dev');
+      const flags = args.slice(1).filter((a) => a.startsWith('-'));
+      const unknown = flags.find((a) => !['-D', '--save-dev', '--preview', '--yes'].includes(a));
+      if (unknown) {
+        console.error(`Unknown option: ${unknown}`);
+        process.exitCode = 1;
+        return;
+      }
       const specs = args.slice(1).filter((a) => !a.startsWith('-'));
       if (!specs.length) {
         console.error('Usage: pkgm add <pkg>');
         process.exitCode = 1;
         return;
       }
-      await runAdd(cwd, specs, asDev);
+      await runAdd(cwd, specs, asDev, {
+        preview: flags.includes('--preview'),
+        yes: flags.includes('--yes'),
+      });
       return;
     }
 

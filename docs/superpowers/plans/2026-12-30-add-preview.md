@@ -1,6 +1,6 @@
 # `pkgm add --preview` Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** `pkgm add <pkg> --preview` reports what the dependency brings in, and installs only after a yes.
 
@@ -59,15 +59,15 @@
   ```
   `unpackedSize` goes to `dist.unpackedSize`, `published` to `time[version]`. `POST /-/npm/v1/security/advisories/bulk` answers `advisoryStatus ?? 200` with `advisories ?? {}`; a string is sent as it is.
 
-- [ ] **Step 1: Write the failing tests** in `tests/metadata.test.ts`, using `startRegistry`, `npm_config_registry` set and restored as in `tests/bin.test.ts`:
+- [x] **Step 1: Write the failing tests** in `tests/metadata.test.ts`, using `startRegistry`, `npm_config_registry` set and restored as in `tests/bin.test.ts`:
   - `returns size, scripts, deprecation and publish time`: a version with `unpackedSize: 1234`, `published: '2026-01-02T00:00:00.000Z'`, `manifest: { deprecated: 'use y', scripts: { postinstall: 'node build.js', test: 'jest' } }` gives
     `expect(info).toEqual({ unpackedSize: 1234, installScripts: { postinstall: 'node build.js' }, deprecated: 'use y', published: '2026-01-02T00:00:00.000Z' })`
   - `asks the registry once per package`: `resolvePackage('x', '^1.0.0')`, `resolvePackage('x', '1.0.0')`, `versionInfo('x', '1.0.0')`, then `expect(requests.filter((r) => r === 'x')).toHaveLength(1)`
   - `returns null when the metadata is not available`: `expect(await versionInfo('missing', '1.0.0')).toBeNull()`
-- [ ] **Step 2: Run** `npm test -- tests/metadata`. Expected: FAIL, `versionInfo` is not exported.
-- [ ] **Step 3: Implement** the helper changes and the two `registry.ts` changes.
-- [ ] **Step 4: Run** `npm run build && npm test`. Expected: all pass.
-- [ ] **Step 5: Commit** `Read version metadata for previews, once per package`.
+- [x] **Step 2: Run** `npm test -- tests/metadata`. Expected: FAIL, `versionInfo` is not exported.
+- [x] **Step 3: Implement** the helper changes and the two `registry.ts` changes.
+- [x] **Step 4: Run** `npm run build && npm test`. Expected: all pass.
+- [x] **Step 5: Commit** `Read version metadata for previews, once per package`.
 
 ### Task 2: Advisory check
 
@@ -85,15 +85,15 @@
   ```
   It sends `packages` as the JSON body. The reply is `{ [name]: { severity, title, url, vulnerable_versions }[] }`; keep an entry for each sent version with `semver.satisfies(version, vulnerable_versions)`.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - `matches advisories to the versions sent`: reply `{ x: [{ severity: 'high', title: 'Bad', url: 'https://a', vulnerable_versions: '<2.0.0' }] }`, call with `{ x: ['1.0.0', '2.0.0'] }`, expect exactly `[{ name: 'x', version: '1.0.0', severity: 'high', title: 'Bad', url: 'https://a' }]`
   - `sends nothing for an empty list`: result `[]` and `advisoryRequests` is empty
   - `returns null when the check cannot run`, `it.each` over: `advisoryStatus: 404`; reply `'<html>'`; reply `'[1]'`; reply `'{"x":"no"}'`
   - `returns null on a timeout`: a local server that never answers, `timeoutMs` 100
-- [ ] **Step 2: Run** `npm test -- tests/advisories`. Expected: FAIL, module not found.
-- [ ] **Step 3: Implement** `fetchAdvisories` with `http`/`https.request`. It never rejects.
-- [ ] **Step 4: Run** `npm run build && npm test`. Expected: all pass.
-- [ ] **Step 5: Commit** `Add the registry advisory check`.
+- [x] **Step 2: Run** `npm test -- tests/advisories`. Expected: FAIL, module not found.
+- [x] **Step 3: Implement** `fetchAdvisories` with `http`/`https.request`. It never rejects.
+- [x] **Step 4: Run** `npm run build && npm test`. Expected: all pass.
+- [x] **Step 5: Commit** `Add the registry advisory check`.
 
 ### Task 3: Split add into plan and apply
 
@@ -126,16 +126,16 @@ Behavior:
 - For each spec, `resolvePackage(name, range)` gives version V. The new root range is `^V`, and `before.lockfile` (copied) gets `specifiers['name@^V'] = 'name@V'` and its `packages` entry, so `after` resolves to V.
 - `applyAdd` throws `package.json changed, run the command again` if the file differs from `originalText`. Otherwise it writes `packageJson`, then `after.lockfile`, then calls `installProject`.
 
-- [ ] **Step 1: Write the failing tests** (registry: `app@1.0.0` depending on `leaf: '^1.0.0'`, and `base@1.0.0`):
+- [x] **Step 1: Write the failing tests** (registry: `app@1.0.0` depending on `leaf: '^1.0.0'`, and `base@1.0.0`):
   - `planning writes nothing`: snapshot `package.json`, then after `planAdd(project, ['app'])` it is unchanged, and `pkgm-lock.json`, `node_modules` and `<PKGM_HOME>/store` do not exist
   - `applies the planned versions after a newer one is published`: plan; start a second registry that also has `app@1.1.0` and `leaf@1.1.0` and point `npm_config_registry` at it; `applyAdd`; lockfile has `app@1.0.0` and `leaf@1.0.0`, and no `1.1.0`
   - `does not count existing dependencies as new`: `package.json` has `base`, no lockfile; `after` minus `before` package names equals `['app', 'leaf']`
   - `stops on an unreadable lockfile`: lockfile `{`; rejects with `Cannot read pkgm-lock.json`
   - `keeps an edit made while waiting`: change `package.json` after `planAdd`; `applyAdd` rejects with `package.json changed` and the edit is still there
-- [ ] **Step 2: Run** `npm test -- tests/plan-add`. Expected: FAIL, module not found.
-- [ ] **Step 3: Implement** `plan-add.ts` and point `addPackage` at it.
-- [ ] **Step 4: Run** `npm run build && npm test`. Expected: all pass, including the existing `installs the exact version given to add`.
-- [ ] **Step 5: Commit** `Split add into a plan step and an apply step`.
+- [x] **Step 2: Run** `npm test -- tests/plan-add`. Expected: FAIL, module not found.
+- [x] **Step 3: Implement** `plan-add.ts` and point `addPackage` at it.
+- [x] **Step 4: Run** `npm run build && npm test`. Expected: all pass, including the existing `installs the exact version given to add`.
+- [x] **Step 5: Commit** `Split add into a plan step and an apply step`.
 
 ### Task 4: Preview report and its text
 
@@ -178,7 +178,7 @@ Behavior:
   - `Also worth knowing` with `deprecated` and `published recently` lines, or `Also worth knowing: nothing`
   - `Metadata: could not check N packages` when `unchecked` is not empty. Then `Install scripts` and `Also worth knowing` must not claim `none` or `nothing`; they say `none found`.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - `reports new packages, sizes and what is already stored`: registry `app` (100 bytes) depending on `leaf` (50 bytes), `leaf` already imported into the store; `newPackages` 2, `unpackedBytes` 150, `bytesNotInStore` 100
   - `gives the path to a vulnerable package`: `path` equals `['app', 'leaf']`
   - `lists install scripts, deprecated and recent versions`: with `now` = `2026-03-10T00:00:00Z`, `published: '2026-03-08T00:00:00Z'` gives `ageDays` 2; a version 7 days old is not listed
@@ -186,10 +186,10 @@ Behavior:
   - `says could not check, never none`: with `advisoryStatus: 500`, the text contains `Vulnerabilities: could not check` and not `none known`
   - `downloads no tarballs`: `requests.filter((r) => r.startsWith('t/'))` is empty
   - `removes control characters`: deprecation message `'a\u001b[2Jb\u202ec\nd'`; the rendered text contains `a[2Jbcd` and no `\u001b` or `\u202e`
-- [ ] **Step 2: Run** `npm test -- tests/preview`. Expected: FAIL, module not found.
-- [ ] **Step 3: Implement** `preview.ts` and move `formatBytes`.
-- [ ] **Step 4: Run** `npm run build && npm test`. Expected: all pass.
-- [ ] **Step 5: Commit** `Build and render the add preview`.
+- [x] **Step 2: Run** `npm test -- tests/preview`. Expected: FAIL, module not found.
+- [x] **Step 3: Implement** `preview.ts` and move `formatBytes`.
+- [x] **Step 4: Run** `npm run build && npm test`. Expected: all pass.
+- [x] **Step 5: Commit** `Build and render the add preview`.
 
 ### Task 5: Command line
 
@@ -217,15 +217,15 @@ Behavior:
 - `add` accepts only `-D`, `--save-dev`, `--preview` and `--yes`. Any other argument starting with `-` prints `Unknown option: <arg>` and exits 1.
 - `printHelp` gets `pkgm add <pkg>... --preview   Show what would be added, then ask (--yes installs)`.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - `installs nothing unless the answer is yes`, `it.each(['', 'n', 'nope'])`: `package.json` unchanged, no `node_modules`
   - `installs on y`: `node_modules/app/package.json` exists
   - `without a terminal asks nothing and installs nothing`: `ask` throws if called
   - `--yes installs without asking`
   - `previews several packages together`: `ask` is called once
   - `rejects a misspelled option`: run `dist/cli.js add app --previw` with `execFile` in the project; exit code 1, stderr contains `Unknown option: --previw`, `package.json` unchanged. Skip if `dist/cli.js` is missing.
-- [ ] **Step 2: Run** `npm run build && npm test -- tests/add-command`. Expected: FAIL.
-- [ ] **Step 3: Implement** the options in `add.ts` and the flag check in `cli.ts`.
-- [ ] **Step 4: Run** `npm run build && npm test`. Expected: all pass.
-- [ ] **Step 5: Try the real registry** in an empty temporary project with its own `HOME` and `PKGM_HOME`: `pkgm add express --preview` (answer n), then `pkgm add lodash@4.17.15 --preview --yes`. Expected: the first writes nothing; the second lists lodash advisories and installs 4.17.15 as `^4.17.15`.
-- [ ] **Step 6: Commit** `Add pkgm add --preview`.
+- [x] **Step 2: Run** `npm run build && npm test -- tests/add-command`. Expected: FAIL.
+- [x] **Step 3: Implement** the options in `add.ts` and the flag check in `cli.ts`.
+- [x] **Step 4: Run** `npm run build && npm test`. Expected: all pass.
+- [x] **Step 5: Try the real registry** in an empty temporary project with its own `HOME` and `PKGM_HOME`: `pkgm add express --preview` (answer n), then `pkgm add lodash@4.17.15 --preview --yes`. Expected: the first writes nothing; the second lists lodash advisories and installs 4.17.15 as `^4.17.15`.
+- [x] **Step 6: Commit** `Add pkgm add --preview`.

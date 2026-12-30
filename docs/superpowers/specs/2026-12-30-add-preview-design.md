@@ -1,6 +1,6 @@
 # `pkgm add --preview`
 
-Status: approved 2026-12-30. Not yet implemented.
+Status: approved and implemented 2026-12-30.
 
 ## Intent
 
