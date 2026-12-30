@@ -1,6 +1,6 @@
 # `pkgm add --preview`
 
-Status: draft, waiting for approval. No code yet.
+Status: approved 2026-12-30. Not yet implemented.
 
 ## Intent
 
