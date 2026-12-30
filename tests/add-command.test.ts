@@ -80,7 +80,7 @@ describe('add --preview command', () => {
     expect(installed('app') && installed('other')).toBe(true);
   });
 
-  (fs.existsSync(CLI) ? it : it.skip)('rejects a misspelled option', async () => {
+  it('rejects a misspelled option', async () => {
     const before = read();
     const run = promisify(execFile)(process.execPath, [CLI, 'add', 'app', '--previw'], {
       cwd: box.project,

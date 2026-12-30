@@ -121,12 +121,14 @@ export function renderPreview(report: PreviewReport, ui: Ui = plainUi()): string
 
   const dot = ` ${symbols.dot} `;
   const unknown = report.sizeUnknown ? `${dot}size unknown for ${report.sizeUnknown}` : '';
+  const size =
+    report.newPackages && report.sizeUnknown === report.newPackages
+      ? 'size unknown'
+      : `${formatBytes(report.unpackedBytes)} unpacked${dot}` +
+        `${formatBytes(report.bytesNotInStore)} not yet in the store${unknown}`;
   const lines = [
     `  ${ui.bold(printable(report.requested.join(', ')))} would add ${count(report.newPackages)}`,
-    ui.dim(
-      `  ${formatBytes(report.unpackedBytes)} unpacked${dot}` +
-        `${formatBytes(report.bytesNotInStore)} not yet in the store${unknown}`,
-    ),
+    ui.dim(`  ${size}`),
     '',
   ];
 

@@ -28,7 +28,7 @@ export interface Ui {
 }
 
 const UNICODE = { ok: '✔', warn: '▲', bad: '✖', dot: '·', more: '…', full: '█', empty: '░', frames: [...'⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'] };
-const ASCII = { ok: '+', warn: '!', bad: 'x', dot: '-', more: '...', full: '#', empty: '-', frames: [...'|/-\\'] };
+const ASCII = { ok: '*', warn: '!', bad: 'x', dot: '-', more: '...', full: '#', empty: '-', frames: [...'|/-\\'] };
 
 export function createUi(
   stream: OutputStream = process.stdout,

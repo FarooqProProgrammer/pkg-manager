@@ -1,3 +1,4 @@
+import { printable } from '../format.js';
 import type { InstallReport } from '../install/engine.js';
 import type { ProgressEvent } from '../types.js';
 import { createProgress } from './progress.js';
@@ -55,6 +56,12 @@ export function createTracker(ui: Ui) {
         );
       }
       summary?.();
+      for (const spec of report.skipped) {
+        console.log(
+          `  ${ui.yellow(ui.symbols.warn)} Skipped optional package ${printable(spec)} ` +
+            '(could not be resolved)',
+        );
+      }
       if (report.copies) {
         console.log(
           `  ${ui.yellow(ui.symbols.warn)} ${count(report.copies, 'file')} copied, not hardlinked ` +

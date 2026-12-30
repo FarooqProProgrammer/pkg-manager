@@ -15,13 +15,17 @@ export interface AddOptions {
   ask?: (question: string) => Promise<string>;
 }
 
-function askTerminal(question: string): Promise<string> {
+export function askTerminal(
+  question: string,
+  input: NodeJS.ReadableStream = process.stdin,
+  output: NodeJS.WritableStream = process.stdout,
+): Promise<string> {
   return new Promise((resolve) => {
-    const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+    const rl = readline.createInterface({ input, output });
     rl.on('SIGINT', () => rl.close());
     let answered = false;
     rl.on('close', () => {
-      if (!answered) process.stdout.write('\n'); // Ctrl-C leaves the cursor on the prompt
+      if (!answered) output.write('\n'); // Ctrl-C leaves the cursor on the prompt
       resolve('');
     });
     rl.question(question, (answer) => {

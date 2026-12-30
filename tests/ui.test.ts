@@ -33,7 +33,7 @@ describe('terminal styling', () => {
   });
 
   it('uses ASCII on an old Windows console only', () => {
-    expect(createUi(tty, {}, { platform: 'win32' }).symbols.ok).toBe('+');
+    expect(createUi(tty, {}, { platform: 'win32' }).symbols.ok).toBe('*');
     expect(createUi(tty, { WT_SESSION: '1' }, { platform: 'win32' }).symbols.ok).toBe('✔');
     expect(createUi(pipe, {}, linux).symbols.ok).toBe('✔');
   });
@@ -112,9 +112,7 @@ describe('command output', () => {
     expect(events.filter((e) => e.phase === 'fetch').map((e) => e.done)).toEqual([0, 1, 1, 2]);
   });
 
-  const built = fs.existsSync(CLI) ? it : it.skip;
-
-  built('shows a plain summary for add and remove when redirected', async () => {
+  it('shows a plain summary for add and remove when redirected', async () => {
     const added = await cli('add', 'app');
     expect(added).toContain('pkgm  add app');
     expect(added).toContain('+ app  1.0.0');
@@ -126,7 +124,7 @@ describe('command output', () => {
     expect(removed).toContain('Removed 1 package');
   });
 
-  built('lists the commands in help and the store in status', async () => {
+  it('lists the commands in help and the store in status', async () => {
     const help = await cli('help');
     for (const word of ['install', 'add', 'remove', 'store status', '--preview']) {
       expect(help).toContain(word);

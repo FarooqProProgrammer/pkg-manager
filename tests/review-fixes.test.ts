@@ -111,7 +111,7 @@ describe('add preview: review findings', () => {
     expect(await preview('s')).toMatchObject({ unpackedBytes: 0, sizeUnknown: 1 });
   });
 
-  (fs.existsSync(CLI) ? it : it.skip)('keeps control characters out of errors', async () => {
+  it('keeps control characters out of errors', async () => {
     await serve({ bad: one({ dependencies: { bad: '\u001b[2J\u202eevil' } }) });
     const run = promisify(execFile)(process.execPath, [CLI, 'add', 'bad', '--preview'], {
       cwd: box.project,

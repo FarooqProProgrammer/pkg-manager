@@ -14,7 +14,11 @@ export function progressBar(ui: Ui, done: number, total: number, width = 18): st
  * One live line per phase. Without animation only the finished lines are printed,
  * through `stream` if given, else console.log.
  */
-export function createProgress(ui: Ui, stream?: Writer) {
+export function createProgress(
+  ui: Ui,
+  stream?: Writer,
+  interrupt: () => void = () => process.kill(process.pid, 'SIGINT'),
+) {
   const out = stream ?? process.stdout;
   const print = (line: string) => (stream ? stream.write(`${line}\n`) : console.log(line));
   let started = Date.now();
@@ -35,8 +39,15 @@ export function createProgress(ui: Ui, stream?: Writer) {
     out.write(`  ${ui.cyan(spinner)}${rest}`);
   }
 
+  /** Ctrl-C would leave half a line behind. */
+  function onInterrupt(): void {
+    stop();
+    interrupt(); // no listener is left, so this ends the process as usual
+  }
+
   function stop(): void {
     if (!timer) return;
+    process.removeListener('SIGINT', onInterrupt);
     clearInterval(timer);
     timer = undefined;
     clear();
@@ -49,6 +60,7 @@ export function createProgress(ui: Ui, stream?: Writer) {
       if (!timer) {
         timer = setInterval(draw, 80);
         timer.unref();
+        process.once('SIGINT', onInterrupt);
       }
       draw();
     },

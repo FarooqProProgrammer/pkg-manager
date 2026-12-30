@@ -36,6 +36,8 @@ export interface InstallReport {
   pointed: number;
   hardlinks: number;
   copies: number;
+  /** optional packages that could not be resolved, as `name@range` */
+  skipped: string[];
 }
 
 async function materialize(pkg: ResolvedPackage, tmpDir: string): Promise<{ source: string }> {
@@ -91,6 +93,7 @@ export async function installTree(
     pointed: 0,
     hardlinks: 0,
     copies: 0,
+    skipped: tree.skipped,
   };
 
   try {
