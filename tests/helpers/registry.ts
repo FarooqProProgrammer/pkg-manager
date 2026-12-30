@@ -9,19 +9,34 @@ export interface FakeVersion {
   /** extra package.json and registry metadata fields */
   manifest?: Record<string, unknown>;
   files?: Record<string, string>;
+  unpackedSize?: number;
+  published?: string;
 }
 
 /** Serve packuments and tarballs for `packages` from memory. */
 export async function startRegistry(
   tmp: string,
   packages: Record<string, Record<string, FakeVersion>>,
-): Promise<{ url: string; server: http.Server; requests: string[] }> {
+  options: { advisories?: unknown; advisoryStatus?: number } = {},
+): Promise<{ url: string; server: http.Server; requests: string[]; advisoryRequests: unknown[] }> {
   const tarballs = new Map<string, Buffer>();
   const packuments = new Map<string, unknown>();
   const requests: string[] = [];
+  const advisoryRequests: unknown[] = [];
   const server = http.createServer((req, res) => {
     const url = decodeURIComponent(req.url!.slice(1));
     requests.push(url);
+    if (req.method === 'POST' && url === '-/npm/v1/security/advisories/bulk') {
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk) => chunks.push(chunk));
+      req.on('end', () => {
+        advisoryRequests.push(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+        const reply = options.advisories ?? {};
+        res.statusCode = options.advisoryStatus ?? 200;
+        res.end(typeof reply === 'string' ? reply : JSON.stringify(reply));
+      });
+      return undefined;
+    }
     const body = tarballs.get(url);
     if (body) return res.end(body);
     const doc = packuments.get(url);
@@ -32,8 +47,11 @@ export async function startRegistry(
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
   for (const [name, versions] of Object.entries(packages)) {
-    const doc = { name, versions: {} as Record<string, unknown>, 'dist-tags': {} as object };
-    for (const [version, { manifest = {}, files = {} }] of Object.entries(versions)) {
+    const time: Record<string, string> = {};
+    const doc = { name, versions: {} as Record<string, unknown>, 'dist-tags': {} as object, time };
+    for (const [version, fake] of Object.entries(versions)) {
+      const { manifest = {}, files = {}, unpackedSize, published } = fake;
+      if (published) time[version] = published;
       const root = fs.mkdtempSync(path.join(tmp, 'src-'));
       const dir = path.join(root, 'package');
       fs.mkdirSync(dir);
@@ -52,12 +70,12 @@ export async function startRegistry(
         name,
         version,
         ...manifest,
-        dist: { integrity, tarball: `${url}/${id}` },
+        dist: { integrity, tarball: `${url}/${id}`, unpackedSize },
       };
       doc['dist-tags'] = { latest: version };
     }
     packuments.set(name, doc);
   }
 
-  return { url, server, requests };
+  return { url, server, requests, advisoryRequests };
 }

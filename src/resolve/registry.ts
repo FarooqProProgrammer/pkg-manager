@@ -75,7 +75,10 @@ interface PackumentVersion {
     tarball: string;
     integrity?: string;
     shasum?: string;
+    unpackedSize?: number;
   };
+  scripts?: Record<string, string>;
+  deprecated?: string;
   dependencies?: Record<string, string>;
   optionalDependencies?: Record<string, string>;
   peerDependencies?: Record<string, string>;
@@ -88,15 +91,60 @@ interface Packument {
   name: string;
   'dist-tags'?: Record<string, string>;
   versions: Record<string, PackumentVersion>;
+  time?: Record<string, string>;
 }
 
-export async function resolvePackage(name: string, range: string): Promise<ResolvedPackage> {
+export interface VersionInfo {
+  unpackedSize?: number;
+  /** only preinstall, install and postinstall */
+  installScripts: Record<string, string>;
+  deprecated?: string;
+  published?: string;
+}
+
+const packuments = new Map<string, Promise<Packument>>();
+
+/** One request per package per run. */
+function fetchPackument(name: string): Promise<Packument> {
   // Scoped: @scope/name → @scope%2Fname
   const urlName = name.startsWith('@')
     ? `@${name.slice(1).replace('/', '%2F')}`
     : encodeURIComponent(name);
+  const url = `${registryBase()}/${urlName}`;
 
-  const packument = await fetchJson<Packument>(`${registryBase()}/${urlName}`);
+  let packument = packuments.get(url);
+  if (!packument) {
+    packument = fetchJson<Packument>(url);
+    packuments.set(url, packument);
+    packument.catch(() => packuments.delete(url));
+  }
+  return packument;
+}
+
+/** null when the metadata is not available */
+export async function versionInfo(name: string, version: string): Promise<VersionInfo | null> {
+  try {
+    const packument = await fetchPackument(name);
+    const meta = packument.versions[version];
+    if (!meta) return null;
+    const installScripts: Record<string, string> = {};
+    for (const script of ['preinstall', 'install', 'postinstall']) {
+      const command = meta.scripts?.[script];
+      if (command) installScripts[script] = command;
+    }
+    return {
+      unpackedSize: meta.dist.unpackedSize,
+      installScripts,
+      deprecated: meta.deprecated,
+      published: packument.time?.[version],
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function resolvePackage(name: string, range: string): Promise<ResolvedPackage> {
+  const packument = await fetchPackument(name);
   const versions = Object.keys(packument.versions);
 
   let version: string | null = null;
