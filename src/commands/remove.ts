@@ -14,17 +14,24 @@ export async function runRemove(cwd: string, names: string[]): Promise<void> {
   header(ui, `remove ${printable(names.join(' '))}`);
   const pkg = readPackageJson(cwd);
   const lockfile = readLockfile(cwd) || emptyLockfile();
+  const fields = ['dependencies', 'devDependencies', 'optionalDependencies'] as const;
 
-  for (const name of names) {
-    if (pkg.dependencies) delete pkg.dependencies[name];
-    if (pkg.devDependencies) delete pkg.devDependencies[name];
-    if (pkg.optionalDependencies) delete pkg.optionalDependencies[name];
+  const removed: string[] = [];
+  for (const name of new Set(names)) {
+    if (!fields.some((field) => pkg[field] && Object.hasOwn(pkg[field], name))) {
+      console.log(`  ${ui.yellow(ui.symbols.warn)} ${printable(name)} is not a dependency`);
+      continue;
+    }
+    for (const field of fields) delete pkg[field]?.[name];
     await removeLinkedPackage(cwd, name);
     console.log(`  ${ui.red('-')} ${printable(name)}`);
+    removed.push(name);
   }
 
-  writePackageJson(cwd, pkg);
-  writeLockfile(cwd, pruneLockfile(lockfile, collectDeps(pkg)));
-  await linkBins(path.join(cwd, 'node_modules'), Object.keys(collectDeps(pkg)));
-  console.log(`\n  ${ui.green(ui.symbols.ok)} Removed ${count(names.length)}\n`);
+  if (removed.length) {
+    writePackageJson(cwd, pkg);
+    writeLockfile(cwd, pruneLockfile(lockfile, collectDeps(pkg)));
+    await linkBins(path.join(cwd, 'node_modules'), Object.keys(collectDeps(pkg)));
+  }
+  console.log(`\n  ${ui.green(ui.symbols.ok)} Removed ${count(removed.length)}\n`);
 }

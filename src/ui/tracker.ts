@@ -32,6 +32,10 @@ export function createTracker(ui: Ui) {
         progress.update('Fetching', event.done, event.total, event.name);
       }
     },
+    /** A wait with nothing to count. Ends at the next stop(). */
+    checking(): void {
+      progress.update('Checking');
+    },
     /** Resolution is over and something else will be printed. */
     pause(): void {
       resolvedLine();

@@ -57,6 +57,7 @@ export async function planAdd(
   const requested: string[] = [];
   for (const spec of specs) {
     const { name, range } = parseSpec(spec);
+    onProgress?.({ phase: 'resolve', done: requested.length, name });
     const resolved = await resolvePackage(name, range);
     const wanted = `^${resolved.version}`;
     const key = packageKey(resolved.name, resolved.version);
@@ -81,6 +82,11 @@ export async function applyAdd(plan: AddPlan, onProgress?: OnProgress): Promise<
     throw new Error('package.json changed, run the command again');
   }
   writePackageJson(plan.cwd, plan.packageJson);
-  // Not resolved again: that could pick up something the preview did not show.
-  return installTree(plan.cwd, plan.after, undefined, onProgress);
+  try {
+    // Not resolved again: that could pick up something the preview did not show.
+    return await installTree(plan.cwd, plan.after, undefined, onProgress);
+  } catch (err) {
+    fs.writeFileSync(path.join(plan.cwd, 'package.json'), plan.originalText, 'utf8');
+    throw err;
+  }
 }

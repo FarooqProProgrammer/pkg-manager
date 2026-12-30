@@ -73,6 +73,7 @@ export async function resolveTree(
     let key: string | undefined = lockfile.specifiers[spec];
 
     if (!key) {
+      onProgress?.({ phase: 'resolve', done: all.size, name });
       let pkg: ResolvedPackage;
       try {
         pkg = (await fromLockfile(name, range, locked)) ?? (await resolvePackage(name, range));

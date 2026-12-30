@@ -13,6 +13,8 @@ export interface Ui {
     ok: string;
     warn: string;
     bad: string;
+    dot: string;
+    more: string;
     full: string;
     empty: string;
     frames: string[];
@@ -25,8 +27,8 @@ export interface Ui {
   cyan: Paint;
 }
 
-const UNICODE = { ok: '✔', warn: '▲', bad: '✖', full: '█', empty: '░', frames: [...'⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'] };
-const ASCII = { ok: '+', warn: '!', bad: 'x', full: '#', empty: '-', frames: [...'|/-\\'] };
+const UNICODE = { ok: '✔', warn: '▲', bad: '✖', dot: '·', more: '…', full: '█', empty: '░', frames: [...'⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'] };
+const ASCII = { ok: '+', warn: '!', bad: 'x', dot: '-', more: '...', full: '#', empty: '-', frames: [...'|/-\\'] };
 
 export function createUi(
   stream: OutputStream = process.stdout,
@@ -43,7 +45,9 @@ export function createUi(
   return {
     tty,
     animate: color && !env.CI,
-    columns: stream.columns || 80,
+    get columns() {
+      return stream.columns || 80;
+    },
     symbols: unicode ? UNICODE : ASCII,
     bold: paint(1, 22),
     dim: paint(2, 22),

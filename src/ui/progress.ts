@@ -19,7 +19,7 @@ export function createProgress(ui: Ui, stream?: Writer) {
   const print = (line: string) => (stream ? stream.write(`${line}\n`) : console.log(line));
   let started = Date.now();
   let timer: NodeJS.Timeout | undefined;
-  let state = { label: '', done: 0, total: undefined as number | undefined, detail: '' };
+  let state = { label: '', done: undefined as number | undefined, total: undefined as number | undefined, detail: '' };
   let frame = 0;
 
   const clear = () => out.write('\r\u001b[2K');
@@ -27,7 +27,7 @@ export function createProgress(ui: Ui, stream?: Writer) {
   function draw(): void {
     const { label, done, total, detail } = state;
     const amount =
-      total === undefined ? `${done} package${done === 1 ? '' : 's'}` : `${progressBar(ui, done, total)}  ${done}/${total}`;
+      done === undefined ? '' : total === undefined ? `${done} package${done === 1 ? '' : 's'}` : `${progressBar(ui, done, total)}  ${done}/${total}`;
     const spinner = ui.symbols.frames[frame++ % ui.symbols.frames.length];
     // Cut before colouring, so the line never wraps and no escape is cut in half.
     const rest = ` ${label.padEnd(9)} ${amount}   ${detail}`.slice(0, Math.max(0, ui.columns - 4));
@@ -43,7 +43,7 @@ export function createProgress(ui: Ui, stream?: Writer) {
   }
 
   return {
-    update(label: string, done: number, total?: number, detail = ''): void {
+    update(label: string, done?: number, total?: number, detail = ''): void {
       state = { label, done, total, detail: printable(detail) };
       if (!ui.animate) return;
       if (!timer) {

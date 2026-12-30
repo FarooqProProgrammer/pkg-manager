@@ -96,6 +96,8 @@ export async function installTree(
   try {
     // Every package gets its own folder first, then they are linked to each other.
     for (const pkg of tree.packages) {
+      const progress = { phase: 'fetch' as const, total: tree.packages.length, name: pkg.name };
+      onProgress?.({ ...progress, done: report.installed.length });
       const { source } = await materialize(pkg, tmpDir);
       if (source === 'download') report.downloaded.push(`${pkg.name}@${pkg.version}`);
       else report.reused.push(`${pkg.name}@${pkg.version} (${source})`);
@@ -105,12 +107,7 @@ export async function installTree(
       report.hardlinks += stats.hardlinks;
       report.copies += stats.copies;
       report.installed.push(`${pkg.name}@${pkg.version}`);
-      onProgress?.({
-        phase: 'fetch',
-        done: report.installed.length,
-        total: tree.packages.length,
-        name: pkg.name,
-      });
+      onProgress?.({ ...progress, done: report.installed.length });
     }
 
     for (const pkg of tree.packages) {

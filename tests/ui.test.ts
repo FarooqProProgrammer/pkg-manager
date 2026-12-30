@@ -107,11 +107,9 @@ describe('command output', () => {
     fs.writeFileSync(path.join(box.project, 'package.json'), '{"dependencies":{"app":"1.0.0"}}');
     const events: ProgressEvent[] = [];
     await installProject({ cwd: box.project, onProgress: (event) => events.push(event) });
-    expect(events.filter((e) => e.phase === 'resolve').map((e) => e.done)).toEqual([1, 2]);
-    expect(events.filter((e) => e.phase === 'fetch')).toMatchObject([
-      { done: 1, total: 2 },
-      { done: 2, total: 2 },
-    ]);
+    // each package is reported when it starts and when it is done
+    expect(events.filter((e) => e.phase === 'resolve').map((e) => e.done)).toEqual([0, 1, 1, 2]);
+    expect(events.filter((e) => e.phase === 'fetch').map((e) => e.done)).toEqual([0, 1, 1, 2]);
   });
 
   const built = fs.existsSync(CLI) ? it : it.skip;

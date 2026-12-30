@@ -24,6 +24,8 @@ export interface PreviewReport {
   recent: { id: string; ageDays: number }[];
   /** packages whose metadata was missing or incomplete */
   unchecked: string[];
+  /** packages under the requested ones that the project already had */
+  notRechecked: number;
 }
 
 /** `name@version` -> shortest chain of names from a requested package */
@@ -59,10 +61,22 @@ export async function buildPreview(plan: AddPlan, now = new Date()): Promise<Pre
     deprecated: [],
     recent: [],
     unchecked: [...plan.after.skipped],
+    notRechecked: 0,
   };
 
+  // What was asked for is checked even if the project already had it.
+  const isNew = new Set(added.map((p) => packageKey(p.name, p.version)));
+  const examined = plan.after.packages.filter((p) => {
+    const key = packageKey(p.name, p.version);
+    return isNew.has(key) || plan.requested.includes(key);
+  });
+  const paths = pathsFrom(plan.after, plan.requested);
+  report.notRechecked = [...pathsFrom({ ...plan.after, roots: {} }, plan.requested).keys()].filter(
+    (key) => !isNew.has(key) && !plan.requested.includes(key),
+  ).length;
+
   const versions = new Map<string, string[]>();
-  for (const pkg of added) {
+  for (const pkg of examined) {
     const id = packageKey(pkg.name, pkg.version);
     versions.set(pkg.name, [...(versions.get(pkg.name) ?? []), pkg.version]);
 
@@ -74,7 +88,9 @@ export async function buildPreview(plan: AddPlan, now = new Date()): Promise<Pre
       if (ageDays < RECENT_DAYS) report.recent.push({ id, ageDays });
     }
 
-    if (typeof info?.unpackedSize !== 'number') report.sizeUnknown += 1;
+    if (!isNew.has(id)) {
+      // already here: it adds no size
+    } else if (typeof info?.unpackedSize !== 'number') report.sizeUnknown += 1;
     else {
       report.unpackedBytes += info.unpackedSize;
       if (!hasPackage(pkg.integrity)) report.bytesNotInStore += info.unpackedSize;
@@ -87,7 +103,6 @@ export async function buildPreview(plan: AddPlan, now = new Date()): Promise<Pre
 
   const advisories = await fetchAdvisories(Object.fromEntries(versions));
   if (advisories) {
-    const paths = pathsFrom(plan.after, plan.requested);
     const rank = (a: Advisory) => (SEVERITIES.indexOf(a.severity) + 1 || SEVERITIES.length + 1);
     report.vulnerabilities = advisories
       .sort((a, b) => rank(a) - rank(b))
@@ -104,11 +119,12 @@ export function renderPreview(report: PreviewReport, ui: Ui = plainUi()): string
   const warn = (text: string) => `  ${ui.yellow(symbols.warn)} ${text}`;
   const unsure = (text: string) => `  ${ui.yellow('?')} ${text}`;
 
-  const unknown = report.sizeUnknown ? ` · size unknown for ${report.sizeUnknown}` : '';
+  const dot = ` ${symbols.dot} `;
+  const unknown = report.sizeUnknown ? `${dot}size unknown for ${report.sizeUnknown}` : '';
   const lines = [
     `  ${ui.bold(printable(report.requested.join(', ')))} would add ${count(report.newPackages)}`,
     ui.dim(
-      `  ${formatBytes(report.unpackedBytes)} unpacked · ` +
+      `  ${formatBytes(report.unpackedBytes)} unpacked${dot}` +
         `${formatBytes(report.bytesNotInStore)} not yet in the store${unknown}`,
     ),
     '',
@@ -120,7 +136,7 @@ export function renderPreview(report: PreviewReport, ui: Ui = plainUi()): string
   else {
     const tally = new Map<string, number>();
     for (const v of vulnerabilities) tally.set(v.severity, (tally.get(v.severity) ?? 0) + 1);
-    const summary = [...tally].map(([severity, n]) => `${n} ${printable(severity)}`).join(' · ');
+    const summary = [...tally].map(([severity, n]) => `${n} ${printable(severity)}`).join(dot);
     const noun = vulnerabilities.length === 1 ? 'vulnerability' : 'vulnerabilities';
     lines.push(
       `  ${ui.red(symbols.warn)} ${ui.bold(`${vulnerabilities.length} ${noun}`)}   ${summary}`,
@@ -132,11 +148,11 @@ export function renderPreview(report: PreviewReport, ui: Ui = plainUi()): string
       lines.push(
         `    ${paint(printable(v.severity).padEnd(10))}${printable(v.title)}    ` +
           printable(`${v.name}@${v.version}`),
-        ui.dim(`              via ${printable(v.path.join(' > '))} · ${printable(v.url)}`),
+        ui.dim(`              via ${printable(v.path.join(' > '))}${dot}${printable(v.url)}`),
       );
     }
     const hidden = vulnerabilities.length - shown.length;
-    if (hidden) lines.push(ui.dim(`    … ${hidden} more (redirect the output to see all)`));
+    if (hidden) lines.push(ui.dim(`    ${symbols.more} ${hidden} more (redirect the output to see all)`));
   }
 
   // With metadata missing, finding nothing does not mean there is nothing.
@@ -167,5 +183,11 @@ export function renderPreview(report: PreviewReport, ui: Ui = plainUi()): string
   }
 
   if (incomplete) lines.push(unsure(`Metadata: could not check ${count(report.unchecked.length)}`));
+  if (report.notRechecked) {
+    const were = report.notRechecked === 1 ? 'was' : 'were';
+    lines.push(
+      ui.dim(`  ${count(report.notRechecked)} already in the project ${were} not rechecked`),
+    );
+  }
   return lines.join('\n') + '\n';
 }

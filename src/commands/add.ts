@@ -19,8 +19,13 @@ function askTerminal(question: string): Promise<string> {
   return new Promise((resolve) => {
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
     rl.on('SIGINT', () => rl.close());
-    rl.on('close', () => resolve(''));
+    let answered = false;
+    rl.on('close', () => {
+      if (!answered) process.stdout.write('\n'); // Ctrl-C leaves the cursor on the prompt
+      resolve('');
+    });
     rl.question(question, (answer) => {
+      answered = true;
       resolve(answer);
       rl.close();
     });
@@ -53,7 +58,10 @@ export async function runAdd(
     tracker.pause();
 
     if (options.preview) {
-      console.log(`\n${renderPreview(await buildPreview(plan), ui)}`);
+      tracker.checking();
+      const preview = await buildPreview(plan);
+      tracker.stop();
+      console.log(`\n${renderPreview(preview, ui)}`);
 
       const interactive =
         options.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
