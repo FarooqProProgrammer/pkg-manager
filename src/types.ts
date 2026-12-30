@@ -13,6 +13,11 @@ export interface ResolvedPackage {
   resolved: string;
   integrity: string;
   dependencies: Record<string, string>;
+  /** absent only for entries from a lockfile written by an older pkgm */
+  optionalDependencies?: Record<string, string>;
+  os?: string[];
+  cpu?: string[];
+  libc?: string[];
 }
 
 export interface LockfilePackage {
@@ -20,10 +25,17 @@ export interface LockfilePackage {
   resolved: string;
   integrity: string;
   dependencies?: Record<string, string>;
+  optionalDependencies?: Record<string, string>;
+  os?: string[];
+  cpu?: string[];
+  libc?: string[];
 }
 
 export interface Lockfile {
-  lockfileVersion: 1;
+  lockfileVersion: 2;
+  /** `name@range` -> `name@version` */
+  specifiers: Record<string, string>;
+  /** keyed by `name@version` */
   packages: Record<string, LockfilePackage>;
 }
 

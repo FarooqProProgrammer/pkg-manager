@@ -1,7 +1,7 @@
 {
   "name": "pkg-manager",
   "version": "0.1.0",
-  "description": "Storage-optimized Node package manager that reuses npm/pnpm/yarn caches",
+  "description": "Storage-optimized Node package manager that reuses npm/yarn caches",
   "type": "module",
   "bin": {
     "pkgm": "./dist/cli.js"

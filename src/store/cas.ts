@@ -9,6 +9,12 @@ import { ensureDir, storeDir } from '../paths.js';
 import type { StoreStats } from '../types.js';
 import { npmCacheDir, pnpmStoreDir, yarnCacheDir } from '../paths.js';
 
+export class IntegrityError extends Error {
+  constructor(integrity: string) {
+    super(`Integrity mismatch for ${integrity}`);
+  }
+}
+
 function integrityToKey(integrity: string): string {
   // sha512-BASE64 → hex-ish folder key
   const safe = integrity.replace(/[^a-zA-Z0-9._-]/g, '_');
@@ -69,6 +75,9 @@ export async function importDirectory(srcDir: string, integrity: string): Promis
 
 export async function importTarball(tarballPath: string, integrity: string): Promise<string> {
   if (hasPackage(integrity)) return resolvedPackageRoot(integrity);
+  if (!(await verifyIntegrity(tarballPath, integrity))) {
+    throw new IntegrityError(integrity);
+  }
 
   const dest = packageStorePath(integrity);
   ensureDir(path.dirname(dest));
@@ -91,8 +100,6 @@ export async function importFromBuffer(
   const tarball = path.join(tmpDir, `${integrityToKey(integrity)}.tgz`);
   await fsp.writeFile(tarball, buffer);
   try {
-    const ok = await verifyIntegrity(tarball, integrity);
-    if (!ok) throw new Error(`Integrity mismatch for ${integrity}`);
     return await importTarball(tarball, integrity);
   } finally {
     await fsp.rm(tarball, { force: true });

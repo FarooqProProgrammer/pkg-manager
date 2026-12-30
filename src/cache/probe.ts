@@ -1,7 +1,6 @@
 import type { CacheHit } from '../types.js';
-import { hasPackage, packageStorePath, resolvedPackageRoot } from '../store/cas.js';
+import { hasPackage, resolvedPackageRoot } from '../store/cas.js';
 import { probeNpmCache } from './npm.js';
-import { probePnpmCache } from './pnpm.js';
 import { probeYarnCache } from './yarn.js';
 
 export function probeCaches(name: string, version: string, integrity: string): CacheHit | null {
@@ -14,16 +13,12 @@ export function probeCaches(name: string, version: string, integrity: string): C
     };
   }
 
-  // Prefer foreign caches in order: pnpm (often extracted) → npm (tarball) → yarn
-  const pnpm = probePnpmCache(name, version, integrity);
-  if (pnpm) return pnpm;
-
+  // Only tarballs are used, because importTarball can check them against the integrity hash.
   const npm = probeNpmCache(integrity);
   if (npm) return npm;
 
   const yarn = probeYarnCache(name, version, integrity);
   if (yarn) return yarn;
 
-  void packageStorePath;
   return null;
 }

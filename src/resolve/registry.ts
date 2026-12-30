@@ -3,10 +3,8 @@ import http from 'node:http';
 import semver from 'semver';
 import type { ResolvedPackage } from '../types.js';
 
-const DEFAULT_REGISTRY = process.env.npm_config_registry || 'https://registry.npmjs.org';
-
 export function registryBase(): string {
-  return DEFAULT_REGISTRY.replace(/\/$/, '');
+  return (process.env.npm_config_registry || 'https://registry.npmjs.org').replace(/\/$/, '');
 }
 
 function fetchJson<T>(url: string): Promise<T> {
@@ -81,6 +79,9 @@ interface PackumentVersion {
   dependencies?: Record<string, string>;
   optionalDependencies?: Record<string, string>;
   peerDependencies?: Record<string, string>;
+  os?: string[];
+  cpu?: string[];
+  libc?: string[];
 }
 
 interface Packument {
@@ -122,11 +123,20 @@ export async function resolvePackage(name: string, range: string): Promise<Resol
     throw new Error(`No integrity for ${name}@${version}`);
   }
 
+  // The registry repeats optional dependencies under `dependencies`.
+  const optionalDependencies = { ...(meta.optionalDependencies || {}) };
+  const dependencies = { ...(meta.dependencies || {}) };
+  for (const dep of Object.keys(optionalDependencies)) delete dependencies[dep];
+
   return {
     name: meta.name || name,
     version: meta.version,
     resolved: meta.dist.tarball,
     integrity,
-    dependencies: { ...(meta.dependencies || {}) },
+    dependencies,
+    optionalDependencies,
+    os: meta.os,
+    cpu: meta.cpu,
+    libc: meta.libc,
   };
 }

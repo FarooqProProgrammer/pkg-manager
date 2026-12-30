@@ -3,13 +3,14 @@ import os from 'node:os';
 import path from 'node:path';
 import * as tar from 'tar';
 import {
+  hashFile,
   hasPackage,
   importDirectory,
   importTarball,
   packageStorePath,
   resolvedPackageRoot,
 } from '../src/store/cas.js';
-import { linkPackageToNodeModules } from '../src/link/hardlink.js';
+import { addToVirtualStore } from '../src/link/hardlink.js';
 
 describe('CAS store', () => {
   const prevHome = process.env.PKGM_HOME;
@@ -45,8 +46,7 @@ describe('CAS store', () => {
     expect(packageStorePath(integrity)).toContain(path.join('store'));
   });
 
-  it('imports a tarball and hardlinks into node_modules', async () => {
-    const integrity = 'sha512-testhashtarball0002';
+  it('imports a tarball and hardlinks into the virtual store', async () => {
     const pkgDir = path.join(tmp, 'package');
     fs.mkdirSync(pkgDir, { recursive: true });
     fs.writeFileSync(
@@ -58,13 +58,15 @@ describe('CAS store', () => {
     const tarball = path.join(tmp, 'demo.tgz');
     await tar.c({ gzip: true, file: tarball, cwd: tmp }, ['package']);
 
+    const integrity = await hashFile(tarball);
     await importTarball(tarball, integrity);
     const root = resolvedPackageRoot(integrity);
     const nm = path.join(tmp, 'project', 'node_modules');
     fs.mkdirSync(nm, { recursive: true });
 
-    const stats = await linkPackageToNodeModules(root, 'tarball-demo', nm);
-    expect(fs.existsSync(path.join(nm, 'tarball-demo', 'package.json'))).toBe(true);
-    expect(['junction', 'symlink', 'hardlink', 'copy']).toContain(stats.mode);
+    const stats = await addToVirtualStore(root, 'tarball-demo', '2.0.0', nm);
+    const installed = path.join(nm, '.pkgm', 'tarball-demo@2.0.0', 'node_modules', 'tarball-demo');
+    expect(fs.existsSync(path.join(installed, 'package.json'))).toBe(true);
+    expect(stats.hardlinks + stats.copies).toBe(2);
   });
 });
