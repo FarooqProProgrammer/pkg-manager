@@ -27,7 +27,7 @@ import {
   IntegrityError,
   resolvedPackageRoot,
 } from '../store/cas.js';
-import type { InstallOptions, Lockfile, ResolvedPackage } from '../types.js';
+import type { InstallOptions, Lockfile, OnProgress, ResolvedPackage } from '../types.js';
 
 export interface InstallReport {
   installed: string[];
@@ -66,15 +66,20 @@ export async function installProject(options: InstallOptions): Promise<InstallRe
   const previous = readLockfile(cwd) || emptyLockfile();
 
   const optional = Object.keys(pkgJson.optionalDependencies || {});
-  const tree = await resolveTree(deps, previous, optional);
-  return installTree(cwd, tree, options.production ? previous : undefined);
+  const tree = await resolveTree(deps, previous, optional, options.onProgress);
+  return installTree(cwd, tree, options.production ? previous : undefined, options.onProgress);
 }
 
 /**
  * Install a resolved tree as it is. A production install passes `keep`, the lockfile
  * whose devDependency entries must survive.
  */
-export async function installTree(cwd: string, tree: Tree, keep?: Lockfile): Promise<InstallReport> {
+export async function installTree(
+  cwd: string,
+  tree: Tree,
+  keep?: Lockfile,
+  onProgress?: OnProgress,
+): Promise<InstallReport> {
   const nodeModules = ensureNodeModules(cwd);
   const tmpDir = path.join(os.tmpdir(), `pkgm-${process.pid}`);
   ensureDir(tmpDir);
@@ -100,6 +105,12 @@ export async function installTree(cwd: string, tree: Tree, keep?: Lockfile): Pro
       report.hardlinks += stats.hardlinks;
       report.copies += stats.copies;
       report.installed.push(`${pkg.name}@${pkg.version}`);
+      onProgress?.({
+        phase: 'fetch',
+        done: report.installed.length,
+        total: tree.packages.length,
+        name: pkg.name,
+      });
     }
 
     for (const pkg of tree.packages) {

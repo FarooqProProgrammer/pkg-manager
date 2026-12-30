@@ -76,7 +76,7 @@ describe('add --preview command', () => {
       return 'y';
     };
     await add({ ask }, ['app', 'other']);
-    expect(questions).toEqual(['Install? [y/N] ']);
+    expect(questions).toEqual(['  ? Install? (y/N) ']);
     expect(installed('app') && installed('other')).toBe(true);
   });
 

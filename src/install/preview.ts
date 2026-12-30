@@ -3,6 +3,8 @@ import { keyName, packageKey } from '../lockfile/read-write.js';
 import { fetchAdvisories, type Advisory } from '../resolve/advisories.js';
 import { versionInfo } from '../resolve/registry.js';
 import { hasPackage } from '../store/cas.js';
+import { plainUi, type Ui } from '../ui/terminal.js';
+import { count } from '../ui/tracker.js';
 import type { AddPlan } from './plan-add.js';
 import type { Tree } from './resolve-tree.js';
 
@@ -94,58 +96,76 @@ export async function buildPreview(plan: AddPlan, now = new Date()): Promise<Pre
   return report;
 }
 
-const count = (n: number) => `${n} package${n === 1 ? '' : 's'}`;
+const SHOWN = 5;
 
-export function renderPreview(report: PreviewReport): string {
-  const unknown = report.sizeUnknown ? `, size unknown for ${report.sizeUnknown}` : '';
+export function renderPreview(report: PreviewReport, ui: Ui = plainUi()): string {
+  const { symbols } = ui;
+  const good = (text: string) => `  ${ui.green(symbols.ok)} ${text}`;
+  const warn = (text: string) => `  ${ui.yellow(symbols.warn)} ${text}`;
+  const unsure = (text: string) => `  ${ui.yellow('?')} ${text}`;
+
+  const unknown = report.sizeUnknown ? ` · size unknown for ${report.sizeUnknown}` : '';
   const lines = [
-    `${printable(report.requested.join(', '))} would add ${count(report.newPackages)} ` +
-      `(${formatBytes(report.unpackedBytes)} unpacked, ` +
-      `${formatBytes(report.bytesNotInStore)} not yet in the store${unknown})`,
+    `  ${ui.bold(printable(report.requested.join(', ')))} would add ${count(report.newPackages)}`,
+    ui.dim(
+      `  ${formatBytes(report.unpackedBytes)} unpacked · ` +
+        `${formatBytes(report.bytesNotInStore)} not yet in the store${unknown}`,
+    ),
     '',
   ];
 
   const vulnerabilities = report.vulnerabilities;
-  if (!vulnerabilities) lines.push('Vulnerabilities: could not check');
-  else if (!vulnerabilities.length) lines.push('Vulnerabilities: none known');
+  if (!vulnerabilities) lines.push(unsure('Vulnerabilities: could not check'));
+  else if (!vulnerabilities.length) lines.push(good('No known vulnerabilities'));
   else {
-    lines.push(`Vulnerabilities (${vulnerabilities.length})`);
-    for (const v of vulnerabilities) {
+    const tally = new Map<string, number>();
+    for (const v of vulnerabilities) tally.set(v.severity, (tally.get(v.severity) ?? 0) + 1);
+    const summary = [...tally].map(([severity, n]) => `${n} ${printable(severity)}`).join(' · ');
+    const noun = vulnerabilities.length === 1 ? 'vulnerability' : 'vulnerabilities';
+    lines.push(
+      `  ${ui.red(symbols.warn)} ${ui.bold(`${vulnerabilities.length} ${noun}`)}   ${summary}`,
+    );
+    // A terminal gets the worst few; redirected output gets all of them.
+    const shown = ui.tty ? vulnerabilities.slice(0, SHOWN) : vulnerabilities;
+    for (const v of shown) {
+      const paint = v.severity === 'critical' || v.severity === 'high' ? ui.red : ui.yellow;
       lines.push(
-        `  ${printable(v.severity).padEnd(10)}${printable(`${v.name}@${v.version}`)}` +
-          `    ${printable(v.title)}    ${printable(v.url)}`,
-        `            via ${printable(v.path.join(' > '))}`,
+        `    ${paint(printable(v.severity).padEnd(10))}${printable(v.title)}    ` +
+          printable(`${v.name}@${v.version}`),
+        ui.dim(`              via ${printable(v.path.join(' > '))} · ${printable(v.url)}`),
       );
     }
+    const hidden = vulnerabilities.length - shown.length;
+    if (hidden) lines.push(ui.dim(`    … ${hidden} more (redirect the output to see all)`));
   }
 
   // With metadata missing, finding nothing does not mean there is nothing.
   const incomplete = report.unchecked.length > 0;
   if (!report.installScripts.length) {
-    lines.push(`Install scripts: ${incomplete ? 'none found' : 'none'}`);
+    lines.push(incomplete ? unsure('No install scripts found') : good('No install scripts'));
   } else {
     lines.push(
-      `Install scripts (${report.installScripts.length})    ` +
-        'pkgm does not run these, so the package may not work',
+      warn(
+        `${count(report.installScripts.length, 'install script')}    ` +
+          'pkgm does not run these, so the package may not work',
+      ),
     );
     for (const s of report.installScripts) {
-      lines.push(`  ${printable(s.id)}    ${s.script}: ${printable(s.command)}`);
+      lines.push(`    ${printable(s.id)}    ${s.script}: ${printable(s.command)}`);
     }
   }
 
+  for (const d of report.deprecated) {
+    lines.push(warn(`deprecated           ${printable(d.id)}: "${printable(d.message)}"`));
+  }
+  for (const r of report.recent) {
+    const days = `${count(r.ageDays, 'day')} ago`;
+    lines.push(warn(`published recently   ${printable(r.id)}, ${days}`));
+  }
   if (!report.deprecated.length && !report.recent.length) {
-    lines.push(`Also worth knowing: ${incomplete ? 'none found' : 'nothing'}`);
-  } else {
-    lines.push('Also worth knowing');
-    for (const d of report.deprecated) {
-      lines.push(`  deprecated           ${printable(d.id)}: "${printable(d.message)}"`);
-    }
-    for (const r of report.recent) {
-      const days = `${r.ageDays} day${r.ageDays === 1 ? '' : 's'} ago`;
-      lines.push(`  published recently   ${printable(r.id)}, ${days}`);
-    }
+    lines.push(incomplete ? unsure('Nothing else found') : good('Nothing else to note'));
   }
 
-  if (incomplete) lines.push(`Metadata: could not check ${count(report.unchecked.length)}`);
+  if (incomplete) lines.push(unsure(`Metadata: could not check ${count(report.unchecked.length)}`));
   return lines.join('\n') + '\n';
 }

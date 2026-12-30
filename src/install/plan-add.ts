@@ -9,7 +9,7 @@ import {
 } from '../lockfile/read-write.js';
 import { collectDeps, readPackageJson, writePackageJson } from '../package-json.js';
 import { resolvePackage } from '../resolve/registry.js';
-import type { Lockfile, PackageJson } from '../types.js';
+import type { Lockfile, OnProgress, PackageJson } from '../types.js';
 import { installTree, type InstallReport } from './engine.js';
 import { resolveTree, type Tree } from './resolve-tree.js';
 
@@ -37,7 +37,12 @@ export function parseSpec(spec: string): { name: string; range: string } {
 const readText = (cwd: string) => fs.readFileSync(path.join(cwd, 'package.json'), 'utf8');
 
 /** Work out what `add` would do. Writes nothing. */
-export async function planAdd(cwd: string, specs: string[], asDev = false): Promise<AddPlan> {
+export async function planAdd(
+  cwd: string,
+  specs: string[],
+  asDev = false,
+  onProgress?: OnProgress,
+): Promise<AddPlan> {
   const current = readPackageJson(cwd);
   const originalText = readText(cwd);
   const previous = readLockfile(cwd);
@@ -66,16 +71,16 @@ export async function planAdd(cwd: string, specs: string[], asDev = false): Prom
   }
 
   const optional = Object.keys(packageJson.optionalDependencies || {});
-  const after = await resolveTree(collectDeps(packageJson), seeded, optional);
+  const after = await resolveTree(collectDeps(packageJson), seeded, optional, onProgress);
   return { cwd, requested, packageJson, originalText, locked, after };
 }
 
 /** Install exactly what was planned. */
-export async function applyAdd(plan: AddPlan): Promise<InstallReport> {
+export async function applyAdd(plan: AddPlan, onProgress?: OnProgress): Promise<InstallReport> {
   if (readText(plan.cwd) !== plan.originalText) {
     throw new Error('package.json changed, run the command again');
   }
   writePackageJson(plan.cwd, plan.packageJson);
   // Not resolved again: that could pick up something the preview did not show.
-  return installTree(plan.cwd, plan.after);
+  return installTree(plan.cwd, plan.after, undefined, onProgress);
 }

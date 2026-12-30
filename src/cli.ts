@@ -4,26 +4,39 @@ import { runInstall } from './commands/install.js';
 import { runRemove } from './commands/remove.js';
 import { runStoreStatus } from './commands/store-status.js';
 import { printable } from './format.js';
+import { storeDir } from './paths.js';
+import { createUi } from './ui/terminal.js';
+
+const COMMANDS: [string, string][] = [
+  ['install', 'Install everything in package.json (-P: skip devDependencies)'],
+  ['add <pkg>...', 'Add dependencies and install (-D: as devDependencies)'],
+  ['add <pkg> --preview', 'Show what would be added, then ask (--yes installs)'],
+  ['remove <pkg>...', 'Remove dependencies'],
+  ['store status', 'Show the store and the caches pkgm reads'],
+  ['help', 'Show this help'],
+];
 
 function printHelp(): void {
-  console.log(`pkgm — storage-optimized Node package manager
-
-Usage:
-  pkgm install              Install deps from package.json (reuse caches first)
-  pkgm add <pkg>...         Add dependency and install
-  pkgm add -D <pkg>...      Add as devDependency
-  pkgm add <pkg>... --preview   Show what would be added, then ask (--yes installs)
-  pkgm remove <pkg>...      Remove dependency
-  pkgm store status         Show CAS store + foreign cache paths
-  pkgm help                 Show this help
-
-Storage:
-  Packages are stored once under %USERPROFILE%\\.pkgm\\store.
-  Each project gets node_modules/.pkgm/<name@version>, hardlinked from the store.
-  node_modules/<pkg> links to it for direct dependencies; a package sees only its own.
-  Commands of direct dependencies are in node_modules/.bin.
-  Before downloading, pkgm probes npm and yarn caches and verifies what it finds.
+  const ui = createUi();
+  console.log(`\n  ${ui.bold(ui.cyan('pkgm'))}  storage-optimized Node package manager\n`);
+  console.log(`  ${ui.bold('Commands')}`);
+  for (const [command, text] of COMMANDS) {
+    console.log(`    ${ui.cyan(command.padEnd(22))}${text}`);
+  }
+  console.log(`
+  ${ui.bold('Storage')}
+    Packages are stored once in ${storeDir()}.
+    Each project gets node_modules/.pkgm/<name@version>, hardlinked from the store.
+    A package sees only its own dependencies. Commands are in node_modules/.bin.
+    Before downloading, pkgm checks the npm and yarn caches and verifies what it finds.
 `);
+}
+
+/** For messages on stderr, which can be redirected on its own. */
+function fail(message: string): void {
+  const ui = createUi(process.stderr);
+  console.error(`  ${ui.red(ui.symbols.bad)} ${printable(message)}`);
+  process.exitCode = 1;
 }
 
 async function main(): Promise<void> {
@@ -43,14 +56,12 @@ async function main(): Promise<void> {
       const flags = args.slice(1).filter((a) => a.startsWith('-'));
       const unknown = flags.find((a) => !['-D', '--save-dev', '--preview', '--yes'].includes(a));
       if (unknown) {
-        console.error(`Unknown option: ${unknown}`);
-        process.exitCode = 1;
+        fail(`Unknown option: ${unknown}`);
         return;
       }
       const specs = args.slice(1).filter((a) => !a.startsWith('-'));
       if (!specs.length) {
-        console.error('Usage: pkgm add <pkg>');
-        process.exitCode = 1;
+        fail('Usage: pkgm add <pkg>');
         return;
       }
       await runAdd(cwd, specs, asDev, {
@@ -63,8 +74,7 @@ async function main(): Promise<void> {
     if (cmd === 'remove' || cmd === 'rm' || cmd === 'uninstall') {
       const names = args.slice(1).filter((a) => !a.startsWith('-'));
       if (!names.length) {
-        console.error('Usage: pkgm remove <pkg>');
-        process.exitCode = 1;
+        fail('Usage: pkgm remove <pkg>');
         return;
       }
       await runRemove(cwd, names);
@@ -77,8 +87,7 @@ async function main(): Promise<void> {
         await runStoreStatus();
         return;
       }
-      console.error('Usage: pkgm store status');
-      process.exitCode = 1;
+      fail('Usage: pkgm store status');
       return;
     }
 
@@ -87,12 +96,10 @@ async function main(): Promise<void> {
       return;
     }
 
-    console.error(`Unknown command: ${cmd}`);
+    fail(`Unknown command: ${cmd}`);
     printHelp();
-    process.exitCode = 1;
   } catch (err) {
-    console.error(printable(err instanceof Error ? err.message : String(err)));
-    process.exitCode = 1;
+    fail(err instanceof Error ? err.message : String(err));
   }
 }
 

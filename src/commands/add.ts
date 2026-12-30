@@ -1,7 +1,10 @@
 import readline from 'node:readline';
-import { addPackage, type InstallReport } from '../install/engine.js';
-import { applyAdd, planAdd } from '../install/plan-add.js';
+import { printable } from '../format.js';
+import { applyAdd, planAdd, type AddPlan } from '../install/plan-add.js';
 import { buildPreview, renderPreview } from '../install/preview.js';
+import { keyName } from '../lockfile/read-write.js';
+import { createUi, header, type Ui } from '../ui/terminal.js';
+import { createTracker } from '../ui/tracker.js';
 
 export interface AddOptions {
   preview?: boolean;
@@ -24,12 +27,14 @@ function askTerminal(question: string): Promise<string> {
   });
 }
 
-function printReport(report: InstallReport): void {
-  console.log(`Done. Installed ${report.installed.length} package(s).`);
-  console.log(`Reused: ${report.reused.length}, downloaded: ${report.downloaded.length}`);
-  console.log(
-    `Pointed from store: ${report.pointed}, hardlinks: ${report.hardlinks}, copies: ${report.copies}`,
-  );
+function printAdded(ui: Ui, plan: AddPlan): void {
+  console.log('');
+  for (const key of Object.values(plan.after.roots).filter((k) => plan.requested.includes(k))) {
+    const name = keyName(key);
+    const version = printable(key.slice(name.length + 1));
+    console.log(`  ${ui.green('+')} ${ui.bold(printable(name))}  ${ui.dim(version)}`);
+  }
+  console.log('');
 }
 
 export async function runAdd(
@@ -38,27 +43,35 @@ export async function runAdd(
   asDev = false,
   options: AddOptions = {},
 ): Promise<void> {
-  if (!options.preview) {
-    for (const spec of specs) {
-      console.log(`Adding ${spec}${asDev ? ' (dev)' : ''}...`);
-      printReport(await addPackage(cwd, spec, asDev));
+  const ui = createUi();
+  const flags = `${asDev ? ' -D' : ''}${options.preview ? ' --preview' : ''}`;
+  header(ui, `add ${printable(specs.join(' '))}${flags}`);
+
+  const tracker = createTracker(ui);
+  try {
+    const plan = await planAdd(cwd, specs, asDev, tracker.onProgress);
+    tracker.pause();
+
+    if (options.preview) {
+      console.log(`\n${renderPreview(await buildPreview(plan), ui)}`);
+
+      const interactive =
+        options.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
+      let confirmed = Boolean(options.yes);
+      if (!confirmed && interactive) {
+        const question = `  ${ui.cyan('?')} ${ui.bold('Install?')} ${ui.dim('(y/N)')} `;
+        confirmed = /^y(es)?$/i.test((await (options.ask ?? askTerminal)(question)).trim());
+      }
+      if (!confirmed) {
+        console.log('  Nothing was installed.\n');
+        return;
+      }
     }
-    return;
-  }
 
-  const plan = await planAdd(cwd, specs, asDev);
-  console.log(renderPreview(await buildPreview(plan)));
-
-  const interactive = options.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
-  let confirmed = Boolean(options.yes);
-  if (!confirmed && interactive) {
-    const answer = await (options.ask ?? askTerminal)('Install? [y/N] ');
-    confirmed = /^y(es)?$/i.test(answer.trim());
+    tracker.resume();
+    const report = await applyAdd(plan, tracker.onProgress);
+    tracker.done(report, () => printAdded(ui, plan));
+  } finally {
+    tracker.stop();
   }
-
-  if (!confirmed) {
-    console.log('Nothing was installed.');
-    return;
-  }
-  printReport(await applyAdd(plan));
 }

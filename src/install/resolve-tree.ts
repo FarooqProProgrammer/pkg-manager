@@ -3,7 +3,7 @@ import { emptyLockfile, keyName, lockEntry, packageKey } from '../lockfile/read-
 import { assertPackageName } from '../package-name.js';
 import { matchesPlatform } from '../platform.js';
 import { resolvePackage } from '../resolve/registry.js';
-import type { Lockfile, ResolvedPackage } from '../types.js';
+import type { Lockfile, OnProgress, ResolvedPackage } from '../types.js';
 
 export interface TreePackage extends ResolvedPackage {
   /** dependency name -> `name@version` */
@@ -54,6 +54,7 @@ export async function resolveTree(
   rootDeps: Record<string, string>,
   locked: Lockfile,
   optionalRoots: string[] = [],
+  onProgress?: OnProgress,
 ): Promise<Tree> {
   const lockfile = emptyLockfile();
   const all = new Map<string, TreePackage>();
@@ -90,6 +91,7 @@ export async function resolveTree(
         const links: Record<string, string> = {};
         all.set(key, { ...pkg, name, links });
         lockfile.packages[key] = lockEntry(pkg);
+        onProgress?.({ phase: 'resolve', done: all.size, name });
         for (const [dep, depRange] of Object.entries(pkg.dependencies)) {
           queue.push({ name: dep, range: depRange, into: links, optional: false });
         }

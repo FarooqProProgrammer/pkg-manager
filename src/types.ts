@@ -60,4 +60,15 @@ export interface StoreStats {
 export interface InstallOptions {
   cwd: string;
   production?: boolean;
+  onProgress?: OnProgress;
 }
+
+export interface ProgressEvent {
+  phase: 'resolve' | 'fetch';
+  done: number;
+  /** unknown while resolving */
+  total?: number;
+  name: string;
+}
+
+export type OnProgress = (event: ProgressEvent) => void;

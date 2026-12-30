@@ -1,6 +1,7 @@
 import type http from 'node:http';
 import { buildPreview, renderPreview } from '../src/install/preview.js';
 import { applyAdd, planAdd } from '../src/install/plan-add.js';
+import { createUi } from '../src/ui/terminal.js';
 import { importDirectory } from '../src/store/cas.js';
 import { startRegistry, type FakeVersion } from './helpers/registry.js';
 import { createSandbox } from './helpers/sandbox.js';
@@ -64,7 +65,7 @@ describe('add preview', () => {
     const advisory = { severity: 'high', title: 'Bad', url: 'https://a', vulnerable_versions: '*' };
     const { report, text } = await preview(PACKAGES, { advisories: { leaf: [advisory] } });
     expect(report.vulnerabilities).toEqual([expect.objectContaining({ path: ['app', 'leaf'] })]);
-    expect(text).toContain('Vulnerabilities (1)');
+    expect(text).toContain('1 vulnerability');
     expect(text).toContain('via app > leaf');
   });
 
@@ -101,22 +102,33 @@ describe('add preview', () => {
 
   it('says none only when the checks ran', async () => {
     const { text } = await preview();
-    expect(text).toContain('Vulnerabilities: none known');
-    expect(text).toContain('Install scripts: none\n');
-    expect(text).toContain('Also worth knowing: nothing');
+    expect(text).toContain('✔ No known vulnerabilities');
+    expect(text).toContain('✔ No install scripts\n');
+    expect(text).toContain('✔ Nothing else to note');
   });
 
   it('says could not check, never none', async () => {
     const { text } = await preview(PACKAGES, { advisoryStatus: 500 });
     expect(text).toContain('Vulnerabilities: could not check');
-    expect(text).not.toContain('none known');
+    expect(text).not.toContain('No known vulnerabilities');
   });
 
   it('does not claim none when metadata is missing', async () => {
     const { text } = await preview({ app: app({ published: undefined }), leaf: version() });
     expect(text).toContain('Metadata: could not check 1 package');
-    expect(text).toContain('Install scripts: none found');
-    expect(text).toContain('Also worth knowing: none found');
+    expect(text).toContain('? No install scripts found');
+    expect(text).toContain('? Nothing else found');
+  });
+
+  it('shows the first five vulnerabilities in a terminal, all of them otherwise', async () => {
+    const advisory = { severity: 'low', title: 'T', url: 'u', vulnerable_versions: '*' };
+    const { report, text } = await preview(PACKAGES, {
+      advisories: { leaf: Array.from({ length: 7 }, () => advisory) },
+    });
+    expect(text.match(/via app > leaf/g)).toHaveLength(7);
+    const terminal = renderPreview(report, createUi({ isTTY: true }, { NO_COLOR: '1' }));
+    expect(terminal.match(/via app > leaf/g)).toHaveLength(5);
+    expect(terminal).toContain('2 more');
   });
 
   it('downloads no tarballs', async () => {
