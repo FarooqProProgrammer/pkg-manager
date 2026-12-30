@@ -1,4 +1,4 @@
-import { formatBytes } from '../format.js';
+import { formatBytes, printable } from '../format.js';
 import { keyName, packageKey } from '../lockfile/read-write.js';
 import { fetchAdvisories, type Advisory } from '../resolve/advisories.js';
 import { versionInfo } from '../resolve/registry.js';
@@ -42,8 +42,9 @@ function pathsFrom(tree: Tree, requested: string[]): Map<string, string[]> {
 }
 
 export async function buildPreview(plan: AddPlan, now = new Date()): Promise<PreviewReport> {
-  const had = new Set(plan.before.packages.map((p) => packageKey(p.name, p.version)));
-  const added = plan.after.packages.filter((p) => !had.has(packageKey(p.name, p.version)));
+  const added = plan.after.packages.filter(
+    (p) => !Object.hasOwn(plan.locked.packages, packageKey(p.name, p.version)),
+  );
 
   const report: PreviewReport = {
     requested: plan.requested,
@@ -55,13 +56,13 @@ export async function buildPreview(plan: AddPlan, now = new Date()): Promise<Pre
     installScripts: [],
     deprecated: [],
     recent: [],
-    unchecked: [],
+    unchecked: [...plan.after.skipped],
   };
 
-  const versions: Record<string, string[]> = {};
+  const versions = new Map<string, string[]>();
   for (const pkg of added) {
     const id = packageKey(pkg.name, pkg.version);
-    (versions[pkg.name] ??= []).push(pkg.version);
+    versions.set(pkg.name, [...(versions.get(pkg.name) ?? []), pkg.version]);
 
     const info = await versionInfo(pkg.name, pkg.version);
     const published = Date.parse(info?.published ?? '');
@@ -71,7 +72,7 @@ export async function buildPreview(plan: AddPlan, now = new Date()): Promise<Pre
       if (ageDays < RECENT_DAYS) report.recent.push({ id, ageDays });
     }
 
-    if (info?.unpackedSize === undefined) report.sizeUnknown += 1;
+    if (typeof info?.unpackedSize !== 'number') report.sizeUnknown += 1;
     else {
       report.unpackedBytes += info.unpackedSize;
       if (!hasPackage(pkg.integrity)) report.bytesNotInStore += info.unpackedSize;
@@ -82,7 +83,7 @@ export async function buildPreview(plan: AddPlan, now = new Date()): Promise<Pre
     if (info?.deprecated) report.deprecated.push({ id, message: info.deprecated });
   }
 
-  const advisories = await fetchAdvisories(versions);
+  const advisories = await fetchAdvisories(Object.fromEntries(versions));
   if (advisories) {
     const paths = pathsFrom(plan.after, plan.requested);
     const rank = (a: Advisory) => (SEVERITIES.indexOf(a.severity) + 1 || SEVERITIES.length + 1);
@@ -91,11 +92,6 @@ export async function buildPreview(plan: AddPlan, now = new Date()): Promise<Pre
       .map((a) => ({ ...a, path: paths.get(packageKey(a.name, a.version)) ?? [a.name] }));
   }
   return report;
-}
-
-/** Text from the registry must not be able to move the cursor or reorder the line. */
-export function printable(text: string): string {
-  return String(text).replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, '');
 }
 
 const count = (n: number) => `${n} package${n === 1 ? '' : 's'}`;

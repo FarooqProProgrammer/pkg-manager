@@ -52,14 +52,6 @@ describe('planning an add', () => {
     expect(packages).toEqual(['app@1.0.0', 'leaf@1.0.0']);
   });
 
-  it('does not count existing dependencies as new', async () => {
-    fs.writeFileSync(file('package.json'), '{"dependencies":{"base":"1.0.0"}}');
-    const plan = await planAdd(box.project, ['app']);
-    const had = new Set(plan.before.packages.map((p) => p.name));
-    const added = plan.after.packages.map((p) => p.name).filter((n) => !had.has(n));
-    expect(added.sort()).toEqual(['app', 'leaf']);
-  });
-
   it('stops on an unreadable lockfile', async () => {
     fs.writeFileSync(file('pkgm-lock.json'), '{');
     await expect(planAdd(box.project, ['app'])).rejects.toThrow('Cannot read pkgm-lock.json');

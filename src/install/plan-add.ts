@@ -6,12 +6,11 @@ import {
   lockfilePath,
   packageKey,
   readLockfile,
-  writeLockfile,
 } from '../lockfile/read-write.js';
 import { collectDeps, readPackageJson, writePackageJson } from '../package-json.js';
 import { resolvePackage } from '../resolve/registry.js';
-import type { PackageJson } from '../types.js';
-import { installProject, type InstallReport } from './engine.js';
+import type { Lockfile, PackageJson } from '../types.js';
+import { installTree, type InstallReport } from './engine.js';
 import { resolveTree, type Tree } from './resolve-tree.js';
 
 export interface AddPlan {
@@ -22,7 +21,8 @@ export interface AddPlan {
   packageJson: PackageJson;
   /** package.json as read */
   originalText: string;
-  before: Tree;
+  /** the lockfile as it was: what the project already has */
+  locked: Lockfile;
   after: Tree;
 }
 
@@ -45,26 +45,29 @@ export async function planAdd(cwd: string, specs: string[], asDev = false): Prom
     throw new Error('Cannot read pkgm-lock.json');
   }
 
-  const optional = Object.keys(current.optionalDependencies || {});
-  const before = await resolveTree(collectDeps(current), previous || emptyLockfile(), optional);
-
+  const locked = previous || emptyLockfile();
   const packageJson = structuredClone(current);
   const field = asDev ? 'devDependencies' : 'dependencies';
-  const seeded = structuredClone(before.lockfile);
+  const seeded = structuredClone(locked);
   const requested: string[] = [];
   for (const spec of specs) {
     const { name, range } = parseSpec(spec);
     const resolved = await resolvePackage(name, range);
     const wanted = `^${resolved.version}`;
     const key = packageKey(resolved.name, resolved.version);
+    // The other fields would override the new entry.
+    for (const other of ['dependencies', 'devDependencies', 'optionalDependencies'] as const) {
+      delete packageJson[other]?.[resolved.name];
+    }
     packageJson[field] = { ...packageJson[field], [resolved.name]: wanted };
     seeded.specifiers[packageKey(resolved.name, wanted)] = key;
     seeded.packages[key] = lockEntry(resolved);
     requested.push(key);
   }
 
+  const optional = Object.keys(packageJson.optionalDependencies || {});
   const after = await resolveTree(collectDeps(packageJson), seeded, optional);
-  return { cwd, requested, packageJson, originalText, before, after };
+  return { cwd, requested, packageJson, originalText, locked, after };
 }
 
 /** Install exactly what was planned. */
@@ -73,6 +76,6 @@ export async function applyAdd(plan: AddPlan): Promise<InstallReport> {
     throw new Error('package.json changed, run the command again');
   }
   writePackageJson(plan.cwd, plan.packageJson);
-  writeLockfile(plan.cwd, plan.after.lockfile);
-  return installProject({ cwd: plan.cwd });
+  // Not resolved again: that could pick up something the preview did not show.
+  return installTree(plan.cwd, plan.after);
 }

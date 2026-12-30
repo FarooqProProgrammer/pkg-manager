@@ -167,7 +167,7 @@ Behavior:
   ```
 
 Behavior:
-- New packages are `after.packages` whose `name@version` is not in `before.packages`.
+- New packages are `after.packages` whose `name@version` is not in the current lockfile, as the spec says. (Changed after review: resolving the current dependencies first hid packages that were not yet locked.)
 - `path` is the shortest route of names from a requested root through `after.packages[].links`.
 - Severity order in the list: critical, high, moderate, low, anything else.
 - `printable` removes `\u0000-\u001f`, `\u007f-\u009f`, `\u202a-\u202e` and `\u2066-\u2069`. Every string from the registry goes through it.

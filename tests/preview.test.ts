@@ -1,6 +1,6 @@
 import type http from 'node:http';
 import { buildPreview, renderPreview } from '../src/install/preview.js';
-import { planAdd } from '../src/install/plan-add.js';
+import { applyAdd, planAdd } from '../src/install/plan-add.js';
 import { importDirectory } from '../src/store/cas.js';
 import { startRegistry, type FakeVersion } from './helpers/registry.js';
 import { createSandbox } from './helpers/sandbox.js';
@@ -93,7 +93,7 @@ describe('add preview', () => {
 
   it('adding what is already there adds 0 packages', async () => {
     await preview();
-    fs.writeFileSync(path.join(box.project, 'package.json'), '{"dependencies":{"app":"^1.0.0"}}');
+    await applyAdd(await planAdd(box.project, ['app']));
     const { report, text } = await preview();
     expect(report.newPackages).toBe(0);
     expect(text).toContain('would add 0 packages');

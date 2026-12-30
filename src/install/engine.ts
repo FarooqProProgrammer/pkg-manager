@@ -19,7 +19,7 @@ import { collectDeps, readPackageJson } from '../package-json.js';
 import { ensureDir } from '../paths.js';
 import { fetchBuffer } from '../resolve/registry.js';
 import { applyAdd, planAdd } from './plan-add.js';
-import { resolveTree } from './resolve-tree.js';
+import { resolveTree, type Tree } from './resolve-tree.js';
 import {
   hasPackage,
   importFromBuffer,
@@ -27,7 +27,7 @@ import {
   IntegrityError,
   resolvedPackageRoot,
 } from '../store/cas.js';
-import type { InstallOptions, ResolvedPackage } from '../types.js';
+import type { InstallOptions, Lockfile, ResolvedPackage } from '../types.js';
 
 export interface InstallReport {
   installed: string[];
@@ -67,6 +67,14 @@ export async function installProject(options: InstallOptions): Promise<InstallRe
 
   const optional = Object.keys(pkgJson.optionalDependencies || {});
   const tree = await resolveTree(deps, previous, optional);
+  return installTree(cwd, tree, options.production ? previous : undefined);
+}
+
+/**
+ * Install a resolved tree as it is. A production install passes `keep`, the lockfile
+ * whose devDependency entries must survive.
+ */
+export async function installTree(cwd: string, tree: Tree, keep?: Lockfile): Promise<InstallReport> {
   const nodeModules = ensureNodeModules(cwd);
   const tmpDir = path.join(os.tmpdir(), `pkgm-${process.pid}`);
   ensureDir(tmpDir);
@@ -111,11 +119,11 @@ export async function installProject(options: InstallOptions): Promise<InstallRe
     // A production install does not see devDependencies, so it must not drop their entries.
     writeLockfile(
       cwd,
-      options.production
+      keep
         ? {
             lockfileVersion: 2,
-            specifiers: { ...previous.specifiers, ...tree.lockfile.specifiers },
-            packages: { ...previous.packages, ...tree.lockfile.packages },
+            specifiers: { ...keep.specifiers, ...tree.lockfile.specifiers },
+            packages: { ...keep.packages, ...tree.lockfile.packages },
           }
         : tree.lockfile,
     );

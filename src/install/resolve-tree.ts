@@ -17,6 +17,8 @@ export interface Tree {
   packages: TreePackage[];
   /** every platform */
   lockfile: Lockfile;
+  /** optional `name@range` that could not be resolved */
+  skipped: string[];
 }
 
 async function fromLockfile(
@@ -56,6 +58,7 @@ export async function resolveTree(
   const lockfile = emptyLockfile();
   const all = new Map<string, TreePackage>();
   const roots: Record<string, string> = {};
+  const skipped: string[] = [];
   const queue = Object.entries(rootDeps).map(([name, range]) => ({
     name,
     range,
@@ -73,8 +76,9 @@ export async function resolveTree(
       try {
         pkg = (await fromLockfile(name, range, locked)) ?? (await resolvePackage(name, range));
       } catch (err) {
-        if (optional) continue;
-        throw err;
+        if (!optional) throw err;
+        skipped.push(spec);
+        continue;
       }
       // Both become part of a path, and may come from the lockfile or the registry.
       assertPackageName(name);
@@ -115,5 +119,5 @@ export async function resolveTree(
     else delete roots[name];
   }
 
-  return { roots, packages: [...wanted].map((key) => all.get(key)!), lockfile };
+  return { roots, packages: [...wanted].map((key) => all.get(key)!), lockfile, skipped };
 }

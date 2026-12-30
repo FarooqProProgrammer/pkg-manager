@@ -67,8 +67,9 @@ export async function fetchAdvisories(
         const { severity, title, url: link, vulnerable_versions: range } = entry ?? {};
         // An entry we cannot read must not be counted as "nothing found".
         if ([severity, title, link, range].some((value) => typeof value !== 'string')) return null;
-        for (const version of packages[name] ?? []) {
-          if (semver.satisfies(version, range)) {
+        if (semver.validRange(range, { loose: true }) === null) return null;
+        for (const version of Object.hasOwn(packages, name) ? packages[name] : []) {
+          if (semver.satisfies(version, range, { includePrerelease: true, loose: true })) {
             found.push({ name, version, severity, title, url: link });
           }
         }

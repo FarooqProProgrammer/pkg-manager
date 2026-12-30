@@ -3,6 +3,7 @@ import { runAdd } from './commands/add.js';
 import { runInstall } from './commands/install.js';
 import { runRemove } from './commands/remove.js';
 import { runStoreStatus } from './commands/store-status.js';
+import { printable } from './format.js';
 
 function printHelp(): void {
   console.log(`pkgm — storage-optimized Node package manager
@@ -90,7 +91,7 @@ async function main(): Promise<void> {
     printHelp();
     process.exitCode = 1;
   } catch (err) {
-    console.error(err instanceof Error ? err.message : err);
+    console.error(printable(err instanceof Error ? err.message : String(err)));
     process.exitCode = 1;
   }
 }
